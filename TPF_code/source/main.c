@@ -152,6 +152,10 @@ static void TaskStart(void *p_arg)
         (void)Vis_Post(VIS_EV_ERROR, 0U);
     }
 
+    /* TP3 / TP4: high while each thread is running */
+    (void)debug_tp_register_task(&TaskAppTCB, PIN_TP_APP);
+    (void)debug_tp_register_task(&TaskVisTCB, PIN_TP_VIS);
+
     create_task(&TaskAppTCB, (CPU_CHAR *)"App", App_Task,
                 TASKAPP_PRIO, TaskAppStk, TASKAPP_STK_SIZE);
 

@@ -1,15 +1,23 @@
 /***************************************************************************//**
   @file     debug_tp.h
   @brief    Test points and CPU usage measurement
-  @details  Two scope test points:
-              - TP_ISR (PTB23): high while any instrumented ISR is running.
-              - TP_CPU (PTC9):  high while the CPU is busy, i.e. an ISR is
-                running OR the running task is not the OS idle task. Its duty
-                cycle on the scope is the CPU usage.
-            TP_CPU is driven by the uC/OS-III task switch hook
-            (OS_AppTaskSwHookPtr), which runs inside PendSV on every context
-            switch. The OS statistic task gives the same figure in software
-            (OSStatTaskCPUUsage), which is shown in the admin menu ("CPu").
+  @details  Scope test points (pins in board.h):
+              - TP_ISR: high while any instrumented ISR is running.
+              - TP_CPU: high while the CPU is busy, i.e. an ISR is running OR
+                the running task is not the OS idle task. Its duty cycle on
+                the scope is the CPU usage.
+              - TP_APP / TP_VIS (or any task registered with
+                debug_tp_register_task()): high while that task is the
+                running task. An ISR that preempts the task does not lower it
+                (look at TP_ISR for that).
+              - TP_DMA: high while a DMA transfer marked with debug_tp is in
+                progress (driven by the DMA driver).
+              - TP8..TP10 (spares): outputs at low level, free for debugging
+                with debug_tp_set()/debug_tp_clear().
+            TP_CPU and the task test points are driven by the uC/OS-III task
+            switch hook (OS_AppTaskSwHookPtr), which runs inside PendSV on
+            every context switch. The OS statistic task gives the CPU usage in
+            software too (OSStatTaskCPUUsage), shown in the admin menu ("CPu").
  ******************************************************************************/
 
 #ifndef DEBUG_TP_H_
@@ -21,6 +29,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <os.h>
 #include "hardware.h"
 #include "board.h"
 
@@ -32,6 +41,9 @@
 #ifndef DEBUG_TP_ENABLE
 #define DEBUG_TP_ENABLE     1
 #endif
+
+/** Maximum number of tasks with their own test point */
+#define DEBUG_TP_MAX_TASKS  4U
 
 /* Direct register access: one store, no function call, no table lookup */
 #define DEBUG_TP_GPIO(pin)  ((GPIO_Type *)(GPIOA_BASE + 0x40UL * (uint32_t)PIN2PORT(pin)))
@@ -56,6 +68,13 @@ extern volatile bool     debug_tp_task_busy;   /**< Running task is not the idle
 void debug_tp_INIT(void);
 
 /**
+ * @brief Gives a task its own test point (high while the task runs).
+ * @note  Call before the task is created (the TCB only has to exist).
+ * @return false if the table is full or the arguments are invalid.
+ */
+bool debug_tp_register_task(const OS_TCB *tcb, pin_t pin);
+
+/**
  * @brief CPU usage measured by the uC/OS-III statistic task.
  * @return Usage in hundredths of a percent (0..10000).
  */
@@ -67,12 +86,13 @@ uint16_t debug_tp_cpu_usage(void);
 uint16_t debug_tp_cpu_usage_max(void);
 
 /*******************************************************************************
- * INLINE FUNCTIONS (called from every ISR, see isr_os.h)
+ * INLINE FUNCTIONS
  ******************************************************************************/
 
 /**
- * @brief Marks the start of an ISR. Nesting safe: a higher priority ISR that
- *        preempts this read-modify-write restores the counter before returning.
+ * @brief Marks the start of an ISR (see isr_os.h). Nesting safe: a higher
+ *        priority ISR that preempts this read-modify-write restores the
+ *        counter before returning.
  */
 static inline void debug_tp_isr_enter(void)
 {
@@ -97,6 +117,47 @@ static inline void debug_tp_isr_exit(void)
             DEBUG_TP_CLR(PIN_TP_CPU);
         }
     }
+#endif
+}
+
+/**
+ * @brief TP_DMA high: a marked DMA transfer started (called by the DMA driver).
+ */
+static inline void debug_tp_dma_begin(void)
+{
+#if DEBUG_TP_ENABLE
+    DEBUG_TP_SET(PIN_TP_DMA);
+#endif
+}
+
+/**
+ * @brief TP_DMA low: the marked DMA transfer ended (called by the DMA driver).
+ */
+static inline void debug_tp_dma_end(void)
+{
+#if DEBUG_TP_ENABLE
+    DEBUG_TP_CLR(PIN_TP_DMA);
+#endif
+}
+
+/**
+ * @brief Free use of a test point (spares). Single store: ISR safe.
+ */
+static inline void debug_tp_set(pin_t pin)
+{
+#if DEBUG_TP_ENABLE
+    DEBUG_TP_SET(pin);
+#else
+    (void)pin;
+#endif
+}
+
+static inline void debug_tp_clear(pin_t pin)
+{
+#if DEBUG_TP_ENABLE
+    DEBUG_TP_CLR(pin);
+#else
+    (void)pin;
 #endif
 }
 

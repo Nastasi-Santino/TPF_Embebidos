@@ -113,6 +113,7 @@ enum
 #define CH_BLANK      28  /**< ' ' (new) */
 #define CH_U          29  /**< 'U' (new) */
 #define CH_L          30  /**< 'L' (new) */
+#define CH_Y          31  /**< 'Y' (iteration 5: "bYE") */
 
 /** OR-ed with a character code in COMPLETE mode: lights the decimal point */
 #define CH_DP         0x80U

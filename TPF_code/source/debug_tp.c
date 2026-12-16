@@ -54,13 +54,20 @@ void debug_tp_INIT(void)
     output_low(PIN_TP_DMA);
 
     /* Spares: driven low so the PCB pins never float. A spare that is used
-     * as the matrix output (fallback wiring) is left to its driver.
+     * as the matrix output (fallback wiring) or as the matrix presence input
+     * (WS2812_PIN_FEEDBACK) is left to the ws2812 driver.
      * (Compared at run time: PB, PC... are enum constants, invisible to #if.
      * The compiler folds these conditions.) */
     static const pin_t spares[] = { PIN_TP_SPARE1, PIN_TP_SPARE2, PIN_TP_SPARE3 };
 
     for(uint8_t i = 0; i < (uint8_t)(sizeof(spares) / sizeof(spares[0])); i++)
     {
+#ifdef WS2812_PIN_FEEDBACK
+        if(spares[i] == WS2812_PIN_FEEDBACK)
+        {
+            continue;               /* input of the matrix presence detection */
+        }
+#endif
         if(spares[i] != PIN_WS2812)
         {
             output_low(spares[i]);

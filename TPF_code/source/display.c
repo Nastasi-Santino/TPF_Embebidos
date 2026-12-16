@@ -289,6 +289,7 @@ static uint8_t numberToSegments(uint8_t num, bool decimalPoint)
         /* 28 */ 0x00,  /* ' ' */
         /* 29 */ 0x3E,  /* 'U' */
         /* 30 */ 0x38,  /* 'L' */
+        /* 31 */ 0x6E,  /* 'Y' */
     };
 
     if(num >= (sizeof(segments) / sizeof(segments[0])))

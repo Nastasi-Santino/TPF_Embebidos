@@ -89,6 +89,67 @@
 #define WS2812_FTM_CH_TRIGGER   1U                  /**< Software compare: DMA trigger (no pin) */
 #define WS2812_DMA_CH           0U                  /**< eDMA channel */
 
+/* ---- Matrix geometry and wiring order --------------------------------------
+ * The firmware draws in logical coordinates: column 0..7 from LEFT to RIGHT
+ * (TPF columns 1..8) and row 0..7 from BOTTOM to TOP (occupancy grows
+ * upwards). These four switches describe how the LED chain runs on the
+ * module; they are set once in the lab with the boot self-test (LEEME):
+ *   MATRIX_FIRST_LED_TOP     1: the first LED (DIN) is on the top edge
+ *   MATRIX_FIRST_LED_RIGHT   1: the first LED is on the right edge
+ *   MATRIX_LINES_ARE_COLUMNS 1: consecutive LEDs run along a column
+ *                            0: consecutive LEDs run along a row
+ *   MATRIX_SERPENTINE        1: every other line runs backwards (zigzag)
+ *                            0: every line starts on the same side
+ */
+#define MATRIX_COLS                 8U
+#define MATRIX_ROWS                 8U
+#ifndef MATRIX_FIRST_LED_TOP
+#define MATRIX_FIRST_LED_TOP        0
+#endif
+#ifndef MATRIX_FIRST_LED_RIGHT
+#define MATRIX_FIRST_LED_RIGHT      1
+#endif
+#ifndef MATRIX_LINES_ARE_COLUMNS
+#define MATRIX_LINES_ARE_COLUMNS    0
+#endif
+#ifndef MATRIX_SERPENTINE
+#define MATRIX_SERPENTINE           0
+#endif
+
+#define WS2812_LED_COUNT            (MATRIX_COLS * MATRIX_ROWS)
+
+/* ---- Matrix power ------------------------------------------------------------
+ * J6 selects the supply of the matrix: +5 V of the FRDM (USB) or the
+ * external supply (J5). The driver estimates the current of every frame and
+ * dims the whole frame if it would exceed WS2812_CURRENT_LIMIT_MA (LEDs plus
+ * the quiescent current of the 64 controllers).
+ *   MATRIX_SUPPLY_EXTERNAL 0: FRDM 5 V from USB (shared with the board): 300 mA
+ *   MATRIX_SUPPLY_EXTERNAL 1: external 5 V supply (J5, >= 2 A): 2000 mA
+ */
+#ifndef MATRIX_SUPPLY_EXTERNAL
+#define MATRIX_SUPPLY_EXTERNAL      0
+#endif
+#if MATRIX_SUPPLY_EXTERNAL
+#define WS2812_CURRENT_LIMIT_MA     2000U
+#else
+#define WS2812_CURRENT_LIMIT_MA     300U
+#endif
+
+/* ---- Protocol ------------------------------------------------------------------
+ * Low time that latches the frame. The WS2812B datasheet of the course asks
+ * for >= 50 us; newer WS2812B (V5) and WS2813 need >= 280 us. 300 us works
+ * with all of them and only adds 0.25 ms to each 2 ms frame.
+ */
+#define WS2812_RESET_US             300U
+
+/* ---- Optional presence detection (hotplug, TPF desirable 3.3.e) ------------
+ * Needs one wire: DOUT of the LAST LED of the module -> divider 10k / 20k
+ * (5 V -> 3.3 V) -> the pin below. The driver sends 24 extra bits after the
+ * 64 LEDs; if the matrix is there, they come out of DOUT and set the port
+ * flag of the pin (no interrupt). Leave it undefined without the wire.
+ */
+/* #define WS2812_PIN_FEEDBACK      PIN_TP_SPARE2 */    /* TP9 = PTB19 */
+
 /* =========================================================================
  * TEST POINTS (PCB TP1..TP10)
  *   TP1 TP_ISR : high while any instrumented ISR runs (nesting aware).

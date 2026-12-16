@@ -10,7 +10,7 @@
               prio 1   OS tick task         (uC/OS-III)
               prio 2   TaskStart            (deleted after start-up)
               prio 3   App                  access control state machine (TP1)
-              prio 4   Vis                  visualization (RGB LED now, LED matrix later)
+              prio 4   Vis                  visualization (RGB LED and WS2812B matrix)
               prio 11  OS statistic + timer tasks
               prio 31  OS idle task
 

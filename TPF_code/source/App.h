@@ -9,7 +9,8 @@
 #include <stdbool.h>
 
 /**
- * @brief Initializes the drivers used by the application and loads the users.
+ * @brief Initializes the drivers used by the application and loads the users,
+ *        the settings and the occupancy from flash (it sends them to Vis).
  * @note  Called once from the start task (OS already running), before the
  *        application thread is created.
  * @return true if every driver initialized correctly.

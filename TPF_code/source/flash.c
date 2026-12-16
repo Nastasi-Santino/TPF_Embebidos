@@ -32,6 +32,8 @@
  * FUNCTION PROTOTYPES FOR PRIVATE FUNCTIONS WITH FILE LEVEL SCOPE
  ******************************************************************************/
 
+static bool flashLock(void);
+static void flashUnlock(void);
 static bool flashLaunchCommand(void);
 static bool flashPrepare(uint8_t command, uint32_t address);
 static bool flashEraseSector(uint32_t address);
@@ -45,8 +47,9 @@ void FTFE_IRQHandler(void);
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
  ******************************************************************************/
 
-static OS_MUTEX flashMutex;     /**< Exclusive access to the FTFE (shared resource) */
-static OS_SEM   flashDoneSem;   /**< Posted by FTFE_IRQHandler on command complete */
+static OS_MUTEX      flashMutex;     /**< Exclusive access to the FTFE (shared resource) */
+static OS_SEM        flashDoneSem;   /**< Posted by FTFE_IRQHandler on command complete */
+static flash_stats_t flash_stats;    /**< Protected by flashMutex */
 
 /*******************************************************************************
  * GLOBAL FUNCTION DEFINITIONS
@@ -77,11 +80,47 @@ bool flash_INIT(void)
     return true;
 }
 
-bool flash_WriteDataSector(const void *data, uint32_t length)
+bool flash_EraseSector(uint32_t address)
+{
+    bool ok;
+
+    if(!flashLock())
+    {
+        return false;
+    }
+
+    ok = flashEraseSector(address);
+    flashInvalidateCache();
+    flashUnlock();
+
+    return ok;
+}
+
+bool flash_ProgramPhrase(uint32_t address, const uint8_t data[FLASH_PHRASE_SIZE])
+{
+    bool ok;
+
+    if(data == (const uint8_t *)0)
+    {
+        return false;
+    }
+
+    if(!flashLock())
+    {
+        return false;
+    }
+
+    ok = flashProgramPhrase(address, data);
+    flashInvalidateCache();
+    flashUnlock();
+
+    return ok;
+}
+
+bool flash_WriteSector(uint32_t address, const void *data, uint32_t length)
 {
     const uint8_t *src = (const uint8_t *)data;
     uint8_t phrase[FLASH_PHRASE_SIZE];
-    OS_ERR err;
     bool ok;
 
     if((data == (const void *)0) || (length == 0U) || (length > FLASH_SECTOR_SIZE))
@@ -89,14 +128,12 @@ bool flash_WriteDataSector(const void *data, uint32_t length)
         return false;
     }
 
-    OSMutexPend(&flashMutex, MS_TO_TICKS(FLASH_LOCK_TIMEOUT_MS), OS_OPT_PEND_BLOCKING,
-                (CPU_TS *)0, &err);
-    if(err != OS_ERR_NONE)
+    if(!flashLock())
     {
         return false;
     }
 
-    ok = flashEraseSector(FLASH_DATA_SECTOR);
+    ok = flashEraseSector(address);
 
     /* Every phrase except the first one */
     for(uint32_t offset = FLASH_PHRASE_SIZE; ok && (offset < length); offset += FLASH_PHRASE_SIZE)
@@ -105,7 +142,7 @@ bool flash_WriteDataSector(const void *data, uint32_t length)
 
         memset(phrase, 0xFF, sizeof(phrase));
         memcpy(phrase, &src[offset], n);
-        ok = flashProgramPhrase(FLASH_DATA_SECTOR + offset, phrase);
+        ok = flashProgramPhrase(address + offset, phrase);
     }
 
     /* First phrase last: commit marker */
@@ -115,19 +152,52 @@ bool flash_WriteDataSector(const void *data, uint32_t length)
 
         memset(phrase, 0xFF, sizeof(phrase));
         memcpy(phrase, src, n);
-        ok = flashProgramPhrase(FLASH_DATA_SECTOR, phrase);
+        ok = flashProgramPhrase(address, phrase);
     }
 
     flashInvalidateCache();
-
-    OSMutexPost(&flashMutex, OS_OPT_POST_NONE, &err);
+    flashUnlock();
 
     return ok;
+}
+
+void flash_GetStats(flash_stats_t *out)
+{
+    CPU_SR_ALLOC();
+
+    if(out == (flash_stats_t *)0)
+    {
+        return;
+    }
+
+    CPU_CRITICAL_ENTER();           /* consistent copy without taking the mutex */
+    *out = flash_stats;
+    CPU_CRITICAL_EXIT();
 }
 
 /*******************************************************************************
  * LOCAL FUNCTION DEFINITIONS
  ******************************************************************************/
+
+/**
+ * @brief Reserves the FTFE for the calling task.
+ */
+static bool flashLock(void)
+{
+    OS_ERR err;
+
+    OSMutexPend(&flashMutex, MS_TO_TICKS(FLASH_LOCK_TIMEOUT_MS), OS_OPT_PEND_BLOCKING,
+                (CPU_TS *)0, &err);
+
+    return err == OS_ERR_NONE;
+}
+
+static void flashUnlock(void)
+{
+    OS_ERR err;
+
+    OSMutexPost(&flashMutex, OS_OPT_POST_NONE, &err);
+}
 
 /**
  * @brief Launches the command loaded in FCCOB and blocks the task until the
@@ -178,32 +248,39 @@ static bool flashPrepare(uint8_t command, uint32_t address)
     return true;
 }
 
+/**
+ * @brief Erase Sector command. Called with the mutex held.
+ */
 static bool flashEraseSector(uint32_t address)
 {
-    if(address != FLASH_DATA_SECTOR)
+    if(((address & (FLASH_SECTOR_SIZE - 1U)) != 0U) ||
+       (address < FLASH_DATA_START) || (address >= FLASH_DATA_END) ||
+       !flashPrepare(FTFE_CMD_ERASE_SECTOR, address))
     {
+        flash_stats.errors++;
         return false;
     }
 
-    if(!flashPrepare(FTFE_CMD_ERASE_SECTOR, address))
+    if(!flashLaunchCommand())
     {
+        flash_stats.errors++;
         return false;
     }
 
-    return flashLaunchCommand();
+    flash_stats.erases++;
+    return true;
 }
 
+/**
+ * @brief Program Phrase command. Called with the mutex held.
+ */
 static bool flashProgramPhrase(uint32_t address, const uint8_t data[FLASH_PHRASE_SIZE])
 {
     if(((address & (FLASH_PHRASE_SIZE - 1U)) != 0U) ||
-       (address < FLASH_DATA_SECTOR) ||
-       (address > (FLASH_DATA_SECTOR + FLASH_SECTOR_SIZE - FLASH_PHRASE_SIZE)))
+       (address < FLASH_DATA_START) || (address >= FLASH_DATA_END) ||
+       !flashPrepare(FTFE_CMD_PROGRAM_PHRASE, address))
     {
-        return false;
-    }
-
-    if(!flashPrepare(FTFE_CMD_PROGRAM_PHRASE, address))
-    {
+        flash_stats.errors++;
         return false;
     }
 
@@ -218,7 +295,14 @@ static bool flashProgramPhrase(uint32_t address, const uint8_t data[FLASH_PHRASE
     FTFE->FCCOBA = data[5];
     FTFE->FCCOBB = data[4];
 
-    return flashLaunchCommand();
+    if(!flashLaunchCommand())
+    {
+        flash_stats.errors++;
+        return false;
+    }
+
+    flash_stats.programs++;
+    return true;
 }
 
 /**

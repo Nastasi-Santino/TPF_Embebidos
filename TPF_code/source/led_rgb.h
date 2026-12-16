@@ -1,8 +1,8 @@
 /***************************************************************************//**
   @file     led_rgb.h
   @brief    On-board RGB LED of the FRDM-K64F
-  @details  Used by the visualization thread for system feedback until the
-            WS2812B matrix driver is added (TPF iteration 2).
+  @details  Used by the visualization thread for system feedback (the same
+            color is shown on columns 7-8 of the WS2812B matrix).
             Only the visualization thread uses it: no locking needed.
  ******************************************************************************/
 

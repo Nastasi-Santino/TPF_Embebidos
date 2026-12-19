@@ -2,17 +2,24 @@
   @file     main.c
   @brief    TPF - Access control on uC/OS-III (Grupo 2)
   @details  Startup sequence (uC/OS-III manual, chapter 3 and section 5-6):
-              main():      hw_Init() -> OSInit() -> create TaskStart -> OSStart()
+              main():      hw_Init()
+                           bb_boot()      reset cause, black box, watchdog test
+                                          at power-on (iteration 6)
+                           ts_init(), post_run()  self-test (iteration 6)
+                           OSInit() -> create TaskStart -> OSStart()
               TaskStart:   CPU_Init(), OS tick, statistic task calibration,
-                           drivers and threads; then it deletes itself.
+                           hooks (trace, sleep), drivers, the watchdog, and
+                           the threads; then it deletes itself.
 
             Threads (lower number = higher priority):
               prio 1   OS tick task         (uC/OS-III)
               prio 2   TaskStart            (deleted after start-up)
+              prio 2   Monitor              supervisor + watchdog (iteration 6)
               prio 3   App                  access control state machine (TP1)
               prio 4   Vis                  visualization (RGB LED and WS2812B matrix)
+              prio 5   Console              UART console (iteration 6)
               prio 11  OS statistic + timer tasks
-              prio 31  OS idle task
+              prio 31  OS idle task         sleeps with WFI (iteration 6)
 
             Every peripheral interrupt is enabled only after OSStart(), so no
             ISR can call the kernel before it is running.
@@ -28,6 +35,14 @@
 #include "App.h"
 #include "vis.h"
 #include "debug_tp.h"
+#include "blackbox.h"
+#include "post.h"
+#include "timestamp.h"
+#include "trace.h"
+#include "power.h"
+#include "monitor.h"
+#include "console.h"
+#include "buttons.h"
 
 /*******************************************************************************
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
@@ -44,6 +59,12 @@
 /* Visualization thread */
 #define TASKVIS_PRIO            4u
 #define TASKVIS_STK_SIZE        512u
+
+/* Iteration 6: supervisor (watchdog) and console */
+#define TASKMON_PRIO            2u      /* above every supervised thread */
+#define TASKMON_STK_SIZE        384u    /* 720 bytes worst case at -O0 (tools/stack_usage.py) */
+#define TASKCON_PRIO            5u
+#define TASKCON_STK_SIZE        768u
 
 /* The stack checker warns when less than 10 % of a stack is left */
 #define STK_LIMIT(size)         ((size) / 10u)
@@ -89,6 +110,12 @@ static CPU_STK TaskAppStk[TASKAPP_STK_SIZE];
 static OS_TCB  TaskVisTCB;
 static CPU_STK TaskVisStk[TASKVIS_STK_SIZE];
 
+static OS_TCB  TaskMonTCB;
+static CPU_STK TaskMonStk[TASKMON_STK_SIZE];
+
+static OS_TCB  TaskConTCB;
+static CPU_STK TaskConStk[TASKCON_STK_SIZE];
+
 /** true if a driver or a kernel object failed to initialize (check it in the debugger) */
 static volatile bool init_error;
 
@@ -101,6 +128,16 @@ int main(void)
     OS_ERR err;
 
     hw_Init();
+    buttons_early_init();       /* PTA4 (SW3): GPIO instead of NMI */
+
+    /* Iteration 6: why did we reset? (and the watchdog test after a power-on:
+     * this call may reset the MCU once and come back) */
+    bb_boot();
+    bb_enable_fault_handlers();
+
+    /* Iteration 6: power-on self-test, before anything uses the RAM */
+    ts_init();
+    post_run();
 
     OSInit(&err);
 
@@ -142,9 +179,19 @@ static void TaskStart(void *p_arg)
 
     debug_tp_INIT();
 
-    /* Drivers and kernel objects (queues, semaphores, mutex) */
-    ok = Vis_Init();
+    /* Iteration 6: trace + CPU accounting (task switch and tick hooks), and
+     * WFI in the idle task (after the statistic calibration above) */
+    trace_init();
+    (void)trace_register_task(&TaskStartTCB, "Start");
+    power_init();
+    power_wfi(true);
+
+    /* Drivers and kernel objects (queues, semaphores, mutex). The console
+     * first: the others may post events to it. */
+    ok = Console_Init();
+    ok = Vis_Init() && ok;
     ok = App_Init() && ok;
+    ok = buttons_INIT() && ok;
 
     if(!ok)
     {
@@ -156,11 +203,26 @@ static void TaskStart(void *p_arg)
     (void)debug_tp_register_task(&TaskAppTCB, PIN_TP_APP);
     (void)debug_tp_register_task(&TaskVisTCB, PIN_TP_VIS);
 
+    create_task(&TaskMonTCB, (CPU_CHAR *)"Monitor", Monitor_Task,
+                TASKMON_PRIO, TaskMonStk, TASKMON_STK_SIZE);
+
     create_task(&TaskAppTCB, (CPU_CHAR *)"App", App_Task,
                 TASKAPP_PRIO, TaskAppStk, TASKAPP_STK_SIZE);
 
     create_task(&TaskVisTCB, (CPU_CHAR *)"Vis", Vis_Task,
                 TASKVIS_PRIO, TaskVisStk, TASKVIS_STK_SIZE);
+
+    create_task(&TaskConTCB, (CPU_CHAR *)"Consola", Console_Task,
+                TASKCON_PRIO, TaskConStk, TASKCON_STK_SIZE);
+
+    /* Iteration 6: ids for the trace and supervision of the three threads */
+    (void)trace_register_task(&TaskMonTCB, "Monitor");
+    sup_register(SUP_APP, &TaskAppTCB, trace_register_task(&TaskAppTCB, "App"), SUP_DEADLINE_MS);
+    sup_register(SUP_VIS, &TaskVisTCB, trace_register_task(&TaskVisTCB, "Vis"), SUP_DEADLINE_MS);
+    sup_register(SUP_CONSOLE, &TaskConTCB, trace_register_task(&TaskConTCB, "Consola"), SUP_DEADLINE_MS);
+
+    /* From here on, either the monitor refreshes the watchdog or the MCU resets */
+    monitor_start_watchdog();
 
     /* Nothing else to do: free the CPU (the TCB and stack are not reused) */
     OSTaskDel((OS_TCB *)0, &err);

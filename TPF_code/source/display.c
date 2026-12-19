@@ -51,6 +51,16 @@ static volatile uint8_t frame_seg[DISPLAY_COUNT];   /**< Segments of each digit 
 static volatile uint8_t frame_status;               /**< Status LED combination */
 static volatile uint8_t duty = HUNDRED_PERCENT_BRIGTHNESS;  /**< Brightness, 1..10 (atomic byte) */
 
+/* Scrolling text (iteration 6): written by the task in a critical section,
+ * advanced by the ISR. Segments are precomputed, so the ISR only indexes. */
+static uint8_t  scroll_seg[DISPLAY_SCROLL_MAX + DISPLAY_COUNT];
+static volatile uint8_t scroll_len;         /**< 0: no scrolling */
+static uint8_t  scroll_pos;                 /**< First character on the display */
+static uint16_t scroll_countdown;           /**< Slots until the next step */
+
+/** Slots of 2.5 ms */
+#define SLOTS(ms)   ((uint16_t)(((ms) * 1000U) / DIGIT_PERIOD_US))
+
 /* Private to the ISR */
 static uint8_t  isr_column;         /**< Digit being shown */
 static uint8_t  isr_led;            /**< Status LED being shown */
@@ -174,6 +184,146 @@ void display_print(const uint8_t *data, uint8_t data_length,
         frame_seg[i] = seg[i];
     }
     frame_status = status;
+    scroll_len   = 0U;                  /* a static frame ends any scrolling text */
+    CPU_CRITICAL_EXIT();
+}
+
+uint8_t display_ascii(char c)
+{
+    if((c >= '0') && (c <= '9'))
+    {
+        return (uint8_t)(c - '0');
+    }
+    switch(c)
+    {
+        case 'A': case 'a': return CH_a;
+        case 'B': case 'b': return CH_b;
+        case 'C':           return CH_C;
+        case 'c':           return CH_c;
+        case 'D': case 'd': return CH_d;
+        case 'E': case 'e': return CH_E;
+        case 'F': case 'f': return CH_F;
+        case 'G': case 'g': return CH_G_FULL;
+        case 'H': case 'K': case 'k': case 'X': case 'x': return CH_H;
+        case 'h':           return CH_h;
+        case 'I': case 'i': return CH_I;
+        case 'J': case 'j': return KEY_ENTER;       /* the 'J' glyph */
+        case 'L': case 'l': return CH_L;
+        case 'M': case 'm': return CH_M;
+        case 'N': case 'n': return CH_n;
+        case 'O':           return 0U;              /* '0' */
+        case 'o':           return CH_o;
+        case 'P': case 'p': return CH_P;
+        case 'Q': case 'q': return CH_q;
+        case 'R': case 'r': return CH_r;
+        case 'S': case 's': return CH_S;
+        case 'T': case 't': return CH_t;
+        case 'U': case 'V': case 'W': return CH_U;
+        case 'u': case 'v': case 'w': return CH_u;
+        case 'Y': case 'y': return CH_Y;
+        case 'Z': case 'z': return 2U;
+        case '-':           return CH_DASH;
+        case '_':           return CH_UNDERSCORE;
+        case '=':           return CH_EQUAL;
+        case '\'':          return CH_APOSTROFE;
+        default:            return CH_BLANK;
+    }
+}
+
+void display_scroll(const char *text, uint8_t status)
+{
+    uint8_t seg[DISPLAY_SCROLL_MAX + DISPLAY_COUNT];
+    uint8_t n = 0U;
+
+    if(text == (const char *)0)
+    {
+        text = "";
+    }
+
+    for(const char *p = text; (*p != '\0') && (n < DISPLAY_SCROLL_MAX); p++)
+    {
+        if((*p == '.') && (n != 0U))
+        {
+            seg[n - 1U] |= 0x80U;           /* decimal point of the previous character */
+            continue;
+        }
+        seg[n++] = numberToSegments(display_ascii(*p), false);
+    }
+
+    if(n <= DISPLAY_COUNT)
+    {
+        /* Fits: still, left aligned */
+        CPU_SR_ALLOC();
+        CPU_CRITICAL_ENTER();
+        for(uint8_t i = 0; i < DISPLAY_COUNT; i++)
+        {
+            frame_seg[i] = (i < n) ? seg[i] : 0x00U;
+        }
+        frame_status = status;
+        scroll_len   = 0U;
+        CPU_CRITICAL_EXIT();
+        return;
+    }
+
+    /* Gap of 4 blanks before it starts again */
+    for(uint8_t i = 0; i < DISPLAY_COUNT; i++)
+    {
+        seg[n++] = 0x00U;
+    }
+
+    CPU_SR_ALLOC();
+    CPU_CRITICAL_ENTER();
+    for(uint8_t i = 0; i < n; i++)
+    {
+        scroll_seg[i] = seg[i];
+    }
+    for(uint8_t i = 0; i < DISPLAY_COUNT; i++)
+    {
+        frame_seg[i] = seg[i];
+    }
+    frame_status     = status;
+    scroll_pos       = 0U;
+    scroll_countdown = SLOTS(DISPLAY_SCROLL_HOLD_MS);
+    scroll_len       = n;
+    CPU_CRITICAL_EXIT();
+}
+
+uint32_t display_scroll_ms(const char *text)
+{
+    uint32_t n = 0U;
+
+    for(const char *p = text; (p != (const char *)0) && (*p != '\0') && (n < DISPLAY_SCROLL_MAX); p++)
+    {
+        if(*p != '.')
+        {
+            n++;
+        }
+    }
+    if(n <= DISPLAY_COUNT)
+    {
+        return 0U;
+    }
+    /* Hold, then until the last character leaves the left digit */
+    return DISPLAY_SCROLL_HOLD_MS + (n * DISPLAY_SCROLL_STEP_MS);
+}
+
+void display_sleep(bool sleep)
+{
+    CPU_SR_ALLOC();
+
+    CPU_CRITICAL_ENTER();
+    if(sleep)
+    {
+        pitStop(PIT_CH_DISPLAY);
+        isr_blank_pending = false;
+        gpioWrite(PIN_OE, HIGH);        /* outputs of the 74HC595 disabled: every segment off */
+    } else if(!pitIsRunning(PIT_CH_DISPLAY))
+    {
+        pitStart(PIT_CH_DISPLAY);       /* the next latch enables the outputs again */
+    } else
+    {
+        /* already on */
+    }
     CPU_CRITICAL_EXIT();
 }
 
@@ -203,6 +353,17 @@ static void refresh_isr(void)
 
         isr_column = (uint8_t)((isr_column + 1U) & (DISPLAY_COUNT - 1U));
         isr_led    = next_led(frame_status, isr_column, isr_led);
+
+        /* Scrolling text: one step every DISPLAY_SCROLL_STEP_MS (counted in slots) */
+        if(scroll_len != 0U)
+        {
+            if(--scroll_countdown == 0U)
+            {
+                scroll_countdown = SLOTS(DISPLAY_SCROLL_STEP_MS);
+                scroll_pos = (uint8_t)((scroll_pos + 1U) % scroll_len);
+            }
+            frame_seg[isr_column] = scroll_seg[(scroll_pos + isr_column) % scroll_len];
+        }
 
         if(level < BRIGHTNESS_STEPS)
         {
@@ -290,6 +451,13 @@ static uint8_t numberToSegments(uint8_t num, bool decimalPoint)
         /* 29 */ 0x3E,  /* 'U' */
         /* 30 */ 0x38,  /* 'L' */
         /* 31 */ 0x6E,  /* 'Y' */
+        /* 32 */ 0x58,  /* 'c' */
+        /* 33 */ 0x74,  /* 'h' */
+        /* 34 */ 0x3D,  /* 'G' */
+        /* 35 */ 0x37,  /* 'M' (wide n) */
+        /* 36 */ 0x67,  /* 'q' */
+        /* 37 */ 0x08,  /* '_' */
+        /* 38 */ 0x48,  /* '=' */
     };
 
     if(num >= (sizeof(segments) / sizeof(segments[0])))

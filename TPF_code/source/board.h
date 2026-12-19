@@ -178,6 +178,9 @@
 
 #define PIT_CH_DISPLAY      0U  /**< 7-segment multiplexing and brightness PWM */
 #define PIT_CH_INPUT        1U  /**< 1 ms encoder/button debounce, only while needed */
+#define PIT_CH_TIMESTAMP    2U  /**< Iteration 6: free-running 32-bit counter (bus clock), no IRQ.
+                                     Time stamps of the trace and of the CPU/sleep accounting:
+                                     it keeps counting while the core sleeps (WFI), the DWT does not */
 
 /* =========================================================================
  * NVIC PRIORITIES (0 = highest, 15 = lowest). SysTick uses 0 (OS port) and
@@ -196,6 +199,20 @@
 #define IRQ_PRIO_DMA            5U  /**< DMA major loop complete (end of a matrix frame) */
 #define IRQ_PRIO_DMA_ERROR      5U  /**< DMA configuration or bus error */
 #define IRQ_PRIO_FTM            5U  /**< FTM overflow/capture (not used by the matrix) */
+#define IRQ_PRIO_UART           6U  /**< Iteration 6: UART0 console (RX/TX FIFO): human speed */
+#define IRQ_PRIO_WATCHDOG       0U  /**< Iteration 6: WDOG "breadcrumb" interrupt, ~5 us before the
+                                         watchdog reset. Highest level: it must preempt any ISR
+                                         that hangs (it never calls the OS) */
+
+/* =========================================================================
+ * ITERATION 6: CONSOLE (UART0 -> OpenSDA -> virtual COM port over the same
+ * USB cable used to debug). PTB16 = UART0_RX, PTB17 = UART0_TX (ALT3).
+ * Terminal: 115200 8N1, no flow control, local echo off.
+ * ========================================================================= */
+
+#define CONSOLE_UART            0U
+#define CONSOLE_BAUDRATE        115200U
+
 
 /*******************************************************************************
  ******************************************************************************/

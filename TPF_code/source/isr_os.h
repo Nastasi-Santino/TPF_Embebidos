@@ -12,6 +12,7 @@
 
 #include <os.h>
 #include "debug_tp.h"
+#include "trace.h"
 
 /*******************************************************************************
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
@@ -31,6 +32,7 @@
         OSIntEnter();                   \
         CPU_CRITICAL_EXIT();            \
         debug_tp_isr_enter();           \
+        trace_isr_enter();              \
     } while (0)
 
 /**
@@ -40,6 +42,7 @@
  */
 #define ISR_OS_EXIT()                   \
     do {                                \
+        trace_isr_exit();               \
         debug_tp_isr_exit();            \
         OSIntExit();                    \
     } while (0)
@@ -48,7 +51,7 @@
  * @brief Prologue/epilogue of a short ISR that never calls the OS
  *        (uC/OS-III manual, section 9-3). Only the test points are updated.
  */
-#define ISR_SHORT_ENTER()   debug_tp_isr_enter()
-#define ISR_SHORT_EXIT()    debug_tp_isr_exit()
+#define ISR_SHORT_ENTER()   do { debug_tp_isr_enter(); trace_isr_enter(); } while (0)
+#define ISR_SHORT_EXIT()    do { trace_isr_exit(); debug_tp_isr_exit(); } while (0)
 
 #endif /* ISR_OS_H_ */

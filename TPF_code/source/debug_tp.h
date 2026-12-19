@@ -15,9 +15,12 @@
               - TP8..TP10 (spares): outputs at low level, free for debugging
                 with debug_tp_set()/debug_tp_clear().
             TP_CPU and the task test points are driven by the uC/OS-III task
-            switch hook (OS_AppTaskSwHookPtr), which runs inside PendSV on
-            every context switch. The OS statistic task gives the CPU usage in
-            software too (OSStatTaskCPUUsage), shown in the admin menu ("CPu").
+            switch hook (OS_AppTaskSwHookPtr, installed by trace.c since
+            iteration 6), which runs inside PendSV on every context switch.
+            Iteration 6: with WFI in the idle task the OS statistic task can
+            no longer measure the CPU usage (it counts idle loops, and now
+            the idle task sleeps); the "CPu" screen shows the load measured
+            with time stamps (power.c / trace.c). TP_CPU stays valid.
  ******************************************************************************/
 
 #ifndef DEBUG_TP_H_
@@ -73,6 +76,13 @@ void debug_tp_INIT(void);
  * @return false if the table is full or the arguments are invalid.
  */
 bool debug_tp_register_task(const OS_TCB *tcb, pin_t pin);
+
+/**
+ * @brief Updates TP_CPU and the task test points on a context switch.
+ * @param next Task about to run (OSTCBHighRdyPtr).
+ * @note  Called by the task switch hook of trace.c (inside PendSV).
+ */
+void debug_tp_task_switch(const OS_TCB *next);
 
 /**
  * @brief CPU usage measured by the uC/OS-III statistic task.

@@ -28,6 +28,8 @@
  ******************************************************************************/
 
 #include "vis.h"
+#include "monitor.h"
+#include "fault_inject.h"
 #include "led_rgb.h"
 #include "matrix.h"
 #include "ws2812.h"
@@ -46,6 +48,7 @@
 #define MSG_ARG(msg)        ((uint8_t)(((uintptr_t)(msg) >> 8) & 0xFFU))
 
 #define VIS_REFRESH_MS      250U    /**< Resend period without changes (hotplug recovery) */
+#define VIS_REST_REFRESH_MS 1000U   /**< Iteration 6: the same in rest mode (fewer wake-ups) */
 #define VIS_PULSE_FRAME_MS  40U     /**< Frame period while only full floors breathe (25/s) */
 #define VIS_SELFTEST        1       /**< 1: matrix self-test at boot (~3.8 s) */
 #define VIS_FULL_PULSE      1       /**< 1: full floors breathe (50 % .. 100 %) */
@@ -228,6 +231,7 @@ static uint8_t              step;                   /**< Current step of the fee
 static OS_TICK              step_end;               /**< OS time at which the step ends */
 static floor_view_t         floors[VIS_FLOORS];
 static vis_colors_t         color_mode = VIS_COLORS_DEFAULT;
+static bool                 resting;                /**< Iteration 6: rest mode */
 static uint8_t              brightness = VIS_BRIGHTNESS_DEFAULT;    /**< Level (index of brightness_table) */
 #if VIS_HOTPLUG
 static ws2812_presence_t    presence = WS2812_PRESENCE_UNKNOWN;    /**< As last seen by this thread */
@@ -305,6 +309,8 @@ void Vis_Task(void *p_arg)
         OS_TICK     timeout;
         void       *msg;
 
+        sup_checkin(SUP_VIS);           /* iteration 6: alive (the loop runs at least every 250 ms) */
+
         /* 1. Deadlines that already passed (and the matrix plugged/unplugged) */
 #if VIS_HOTPLUG
         if(presence_due && (ticks_until(last_frame + MS_TO_TICKS(VIS_PRESENCE_MS), now) == 0u))
@@ -360,6 +366,14 @@ void Vis_Task(void *p_arg)
         }
 
         msg = OSQPend(&visQ, timeout, OS_OPT_PEND_BLOCKING, &size, (CPU_TS *)0, &err);
+        if(err == OS_ERR_TIMEOUT)
+        {
+            /* Iteration 6: the time-out made this task ready, but a higher
+             * priority task (App, busy with PBKDF2 for a few ms) may have
+             * posted events before Vis got the CPU. Take them now, or the
+             * periodic refresh would send one stale frame first. */
+            msg = OSQPend(&visQ, 0u, OS_OPT_PEND_NON_BLOCKING, &size, (CPU_TS *)0, &err);
+        }
 
         /* The event, and every other one already queued (the application
          * posts in bursts: access granted + occupancy, or the 3 floors of a
@@ -426,9 +440,29 @@ static void handle_event(vis_event_t event, uint8_t arg)
             if(arg != brightness)
             {
                 brightness = arg;   /* the same level (e.g. the one restored at start-up): nothing to redraw */
-                matrix_set_brightness(brightness_table[brightness]);
+                if(!resting)
+                {
+                    matrix_set_brightness(brightness_table[brightness]);
+                }
                 dirty = true;
             }
+            break;
+
+        case VIS_EV_REST:
+            /* Iteration 6: the occupancy stays visible, at the lowest level */
+            resting = (arg != 0U);
+            matrix_set_brightness(brightness_table[resting ? VIS_BRIGHTNESS_MIN : brightness]);
+            if(resting)
+            {
+                pattern = (const vis_pattern_t *)0;
+                feedback = LED_OFF;
+                led_rgb_set(LED_OFF);
+            }
+            dirty = true;
+            break;
+
+        case VIS_EV_FAULT:
+            fault_block_forever();      /* never returns: the monitor will notice */
             break;
 
         case VIS_EV_OCCUPANCY:
@@ -572,7 +606,7 @@ static void refuse(uint8_t floor)
  */
 static OS_TICK next_frame(OS_TICK now)
 {
-    OS_TICK next = last_frame + MS_TO_TICKS(VIS_REFRESH_MS);
+    OS_TICK next = last_frame + (resting ? MS_TO_TICKS(VIS_REST_REFRESH_MS) : MS_TO_TICKS(VIS_REFRESH_MS));
     bool    full = false;
 
 #if VIS_HOTPLUG

@@ -30,6 +30,9 @@
 
 #define DISPLAY_COUNT       4U    /**< Number of 7-segment digits */
 #define REFRESH_RATE_HZ     100U  /**< Full display refresh frequency */
+#define DISPLAY_SCROLL_STEP_MS  300U    /**< Scrolling text: one character every 300 ms */
+#define DISPLAY_SCROLL_HOLD_MS  600U    /**< ... after showing the first 4 for 600 ms */
+#define DISPLAY_SCROLL_MAX      48U     /**< Longest scrolling text (characters) */
 
 /*******************************************************************************
  * ENUMERATIONS AND STRUCTURES AND TYPEDEFS
@@ -114,6 +117,14 @@ enum
 #define CH_U          29  /**< 'U' (new) */
 #define CH_L          30  /**< 'L' (new) */
 #define CH_Y          31  /**< 'Y' (iteration 5: "bYE") */
+/* Iteration 6: letters for the scrolling text */
+#define CH_c          32  /**< 'c' */
+#define CH_h          33  /**< 'h' */
+#define CH_G_FULL     34  /**< 'G' without the middle segment (CH_G is a '6') */
+#define CH_M          35  /**< 'M' drawn as a wide 'n' */
+#define CH_q          36  /**< 'q' */
+#define CH_UNDERSCORE 37  /**< '_' */
+#define CH_EQUAL      38  /**< '=' */
 
 /** OR-ed with a character code in COMPLETE mode: lights the decimal point */
 #define CH_DP         0x80U
@@ -142,6 +153,35 @@ bool display_INIT(void);
  */
 void display_print(const uint8_t *data, uint8_t data_length,
                    uint8_t selection, uint8_t mode, bool private, uint8_t row, uint8_t status);
+
+/**
+ * @brief Iteration 6: scrolling text. The text enters from the right and
+ *        moves one character every DISPLAY_SCROLL_STEP_MS, then starts again
+ *        after a gap, until the next display_print() or display_scroll().
+ *        The refresh ISR moves it: the task only publishes the text once.
+ *        Texts of up to 4 characters are shown still.
+ * @param text ASCII (upper or lower case, digits, space, '-', '.' lights the
+ *        decimal point of the previous character). Letters the display
+ *        cannot draw are approximated (M, N, K, V, W, X, Z).
+ * @param status Status LED combination.
+ */
+void display_scroll(const char *text, uint8_t status);
+
+/**
+ * @brief Time to show the whole text once (to size the state durations).
+ */
+uint32_t display_scroll_ms(const char *text);
+
+/**
+ * @brief Character code of an ASCII character (for display_print()).
+ */
+uint8_t display_ascii(char c);
+
+/**
+ * @brief Iteration 6, rest mode: true turns the display off (outputs
+ *        disabled, refresh interrupt stopped); false turns it back on.
+ */
+void display_sleep(bool sleep);
 
 /**
  * @brief Sets the brightness (software PWM).

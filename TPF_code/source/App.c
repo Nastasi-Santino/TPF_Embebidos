@@ -43,6 +43,20 @@
             Administrator: reset of the counters ("rSt"), color mode ("CoL")
             and matrix brightness ("brIL"); the last two apply live while
             choosing and are saved when confirmed.
+
+            Iteration 6:
+              - PINs: the database keeps a salted PBKDF2 hash, never the PIN
+                (pin_hash.h). A database of iteration 5 is migrated once.
+              - Scrolling messages ("ACCESO PISO 1", "HASTA LUEGO", "PISO 3
+                LLENO"...) instead of the 4-letter codes.
+              - Supervision: the thread checks in with the monitor on every
+                pass of its loop and never waits more than 250 ms.
+              - Rest mode: after a minute without users (or SW3) the display
+                goes off and the matrix dims; any input wakes it up.
+              - Demo mode (SW2): a script of virtual users runs through the
+                same input handlers, on a demo database in RAM (demo.h).
+              - Live events to the console (console_event()) and marks for
+                the execution trace.
  ******************************************************************************/
 
 /*******************************************************************************
@@ -59,6 +73,16 @@
 #include "occ_log.h"
 #include "vis.h"
 #include "debug_tp.h"
+#include "pin_hash.h"
+#include "console.h"
+#include "monitor.h"
+#include "power.h"
+#include "trace.h"
+#include "blackbox.h"
+#include "post.h"
+#include "demo.h"
+#include "fault_inject.h"
+#include "fmt.h"
 
 /*******************************************************************************
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
@@ -91,6 +115,18 @@
 #define WRONG_PASSWORD_MS     1000U   /**< "XXX" */
 #define ADMIN_INACTIVITY_MS  30000U   /**< New: the admin menu also closes by itself */
 #define CPU_REFRESH_MS         500U   /**< Admin "CPu" screen refresh */
+#define HEARTBEAT_MS           250U   /**< Iteration 6: longest wait (the monitor expects check-ins) */
+#define MESSAGE_TAIL_MS        250U   /**< Blank display after one full pass of a scrolling message
+                                           (shorter than a scroll step: the text must not start again) */
+#define SHORT_MESSAGE_MS      2000U   /**< Messages of up to 4 characters (no scrolling) */
+
+#ifndef REST_TIMEOUT_MS
+#define REST_TIMEOUT_MS      60000U   /**< Iteration 6: rest mode after a minute without users */
+#endif
+
+_Static_assert(MESSAGE_TAIL_MS < DISPLAY_SCROLL_STEP_MS, "the message would start scrolling again");
+
+#define MESSAGE_MAX             48U
 
 #define MS_TO_TICKS(ms)  ((OS_TICK)((((ms) * (uint32_t)OSCfg_TickRate_Hz) + 999U) / 1000U))
 
@@ -121,6 +157,7 @@ enum
     ADMIN_MODE,         /**< Administrator menu */
     FLOOR_FULL,         /**< "FULL": valid user, but the floor has no room (new) */
     CHOOSING_FLOOR,     /**< "PIS1".."PIS3": floor of a new user (new) */
+    SHOW_MESSAGE,       /**< Iteration 6: a scrolling message (boot, demo), then msg_next */
 
     STATE_COUNT
 };
@@ -206,6 +243,24 @@ static void confirm_setting(void);
 static void revert_setting(void);
 static uint8_t format_cpu_usage(uint8_t text[DISPLAY_COUNT]);
 
+/* Iteration 6 */
+static void on_request(uint32_t request);
+static void handle_input(encoder_event_t ev);
+static void set_message(const char *text);
+static void show_message(const char *text, uint8_t next_state);
+static bool is_message_state(uint8_t s);
+static uint32_t state_duration(void);
+static void set_user_pin(user_t *u, const uint8_t *pin, uint8_t len);
+static bool check_pin(uint8_t index);
+static void enter_rest(void);
+static void leave_rest(void);
+static bool rest_allowed(void);
+static void demo_start(void);
+static void demo_stop(void);
+static void demo_tick(void);
+static void post_occupancy_set(void);
+static void boot_message(char *text, uint32_t size);
+
 /*******************************************************************************
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
  * Every variable below is accessed only by the application thread.
@@ -226,6 +281,7 @@ static const state_timing_t state_timing[STATE_COUNT] = {
     [ADMIN_MODE]        = { ADMIN_INACTIVITY_MS, true  },
     [FLOOR_FULL]        = { PROMPT_MS,           false },
     [CHOOSING_FLOOR]    = { INACTIVITY_MS,       true  },
+    [SHOW_MESSAGE]      = { SHORT_MESSAGE_MS,    false },  /* or the scrolling time */
 };
 
 /* User database (db.users[0] = administrator) and settings, as saved in flash */
@@ -237,7 +293,6 @@ static bool    blocked[USERS_IN_SYSTEM_MAX];    /**< Blocked users (RAM, cleared
 /* Occupancy (TPF 1.2): persons per floor and who is inside, owned by this thread */
 static uint8_t  occupancy[VIS_FLOORS];
 static uint16_t inside;                         /**< Bit i: db.users[i] is inside (APP_ENTRY_EXIT) */
-static bool     leaving;                        /**< The access being shown is an exit ("bYE") */
 static uint8_t  new_floor;                      /**< Floor being chosen for a new user */
 static uint8_t  saved_setting;                  /**< Brightness / color mode before the admin changed it */
 
@@ -258,6 +313,27 @@ static bool    deadline_active;
 static uint8_t row;
 static uint8_t brightness;
 
+/* Iteration 6: scrolling message of the current state */
+static char     message[MESSAGE_MAX + 1U];
+static uint16_t message_gen = 1U;               /**< Incremented by set_message() */
+static uint16_t message_shown;                  /**< Generation on the display (0: a static frame) */
+static uint8_t  msg_next = ASKING_ID;           /**< State after SHOW_MESSAGE */
+
+/* Iteration 6: rest mode, demo mode, requests */
+static bool     resting;
+static OS_TICK  last_input;                     /**< Last user action (rest mode) */
+static bool     demo_active;
+static OS_TICK  demo_deadline;                  /**< Next input of the demo script */
+static bool     demo_card;                      /**< A virtual swipe of the demo is on its way */
+static volatile bool hang_requested;            /**< Console fault injection */
+
+/* Real state saved while the demo runs on its own database */
+static database_t saved_db;
+static uint8_t    saved_occupancy[VIS_FLOORS];
+static uint16_t   saved_inside;
+static uint8_t    saved_fail_count[USERS_IN_SYSTEM_MAX];
+static bool       saved_blocked[USERS_IN_SYSTEM_MAX];
+
 /* Input buffers */
 static uint8_t id[ID_LENGTH];
 static uint8_t id_counter;
@@ -266,13 +342,9 @@ static uint8_t password_counter;
 static uint8_t selection;
 
 /* Messages */
-static const uint8_t good[4]         = {CH_G, CH_o, CH_o, CH_d};
 static const uint8_t wrong[3]        = {CH_X, CH_X, CH_X};
 static const uint8_t id_msg[4]       = {CH_DASH, CH_I, CH_d, CH_DASH};
-static const uint8_t id_nF[4]        = {CH_I, CH_d, CH_n, CH_F};
-static const uint8_t used_msg[4]     = {CH_u, CH_S, CH_E, CH_d};
 static const uint8_t password_msg[4] = {CH_P, CH_S, CH_S, CH_d};
-static const uint8_t bad[3]          = {CH_b, CH_a, CH_d};
 static const uint8_t cant[4]         = {CH_C, CH_a, CH_n, CH_t};
 static const uint8_t ids[4]          = {CH_I, CH_d, CH_APOSTROFE, CH_S};
 static const uint8_t add_msg[3]      = {CH_a, CH_d, CH_d};
@@ -283,7 +355,6 @@ static const uint8_t full_msg[4]     = {CH_F, CH_U, CH_L, CH_L};
 static const uint8_t reset_msg[3]    = {CH_r, CH_S, CH_t};
 static const uint8_t colors_msg[3]   = {CH_C, CH_o, CH_L};
 static const uint8_t bright_msg[4]   = {CH_b, CH_r, CH_I, CH_L};
-static const uint8_t bye_msg[3]      = {CH_b, CH_Y, CH_E};
 
 _Static_assert(USERS_IN_SYSTEM_MAX <= 16U, "one bit per user in `inside` (uint16_t)");
 
@@ -311,6 +382,9 @@ bool App_Init(void)
     load_database();
     restore_occupancy();
 
+    /* Iteration 6: no old database with the PINs in clear may stay in flash */
+    (void)storage_scrub();
+
     /* Vis starts with them (these events do not cancel its self-test; the
      * bars fill when it ends) */
     (void)Vis_Post(VIS_EV_BRIGHTNESS, db.brightness);
@@ -326,41 +400,169 @@ bool App_Init(void)
     reset_session();
     state = ASKING_ID;
 
+    /* Iteration 6: after a fault, a watchdog reset or a failed self-test the
+     * display says so (the details are in the console) */
+    boot_message(message, sizeof(message));
+
     return ok;
+}
+
+bool App_Request(app_request_t request)
+{
+    OS_ERR err;
+
+    OSQPost(encoder_EventQueue(), (void *)(uintptr_t)request, (OS_MSG_SIZE)0u, OS_OPT_POST_FIFO, &err);
+    return err == OS_ERR_NONE;
+}
+
+void App_GetStatus(app_status_t *status)
+{
+    OS_ERR err;
+
+    if(status == (app_status_t *)0)
+    {
+        return;
+    }
+    /* App has a higher priority and changes these only between its blocking
+     * points; the scheduler lock makes the copy explicit and consistent */
+    OSSchedLock(&err);
+    status->users = db.users_cant;
+    for(uint8_t f = 0; f < VIS_FLOORS; f++)
+    {
+        status->occupancy[f] = occupancy[f];
+    }
+    status->brightness = db.brightness;
+    status->color_mode = db.color_mode;
+    status->kdf_iter   = db.kdf_iter;
+    status->resting    = resting;
+    status->demo       = demo_active;
+    status->admin      = admin_session;
+    OSSchedUnlock(&err);
+}
+
+bool App_GetUser(uint8_t index, app_user_t *user)
+{
+    OS_ERR err;
+    bool   ok = false;
+
+    if(user == (app_user_t *)0)
+    {
+        return false;
+    }
+    OSSchedLock(&err);
+    if(index <= db.users_cant)
+    {
+        const user_t *u = &db.users[index];
+
+        memcpy(user->id, u->id, sizeof(user->id));
+        memcpy(user->salt, u->salt, sizeof(user->salt));
+        memcpy(user->hash, u->hash, sizeof(user->hash));
+        user->floor   = u->floor;
+        user->inside  = is_inside(index);
+        user->blocked = blocked[index];
+        user->fails   = fail_count[index];
+        ok = true;
+    }
+    OSSchedUnlock(&err);
+    return ok;
+}
+
+bool App_CheckAdminPin(const uint8_t *digits, uint8_t length)
+{
+    OS_ERR   err;
+    user_t   admin;
+    uint16_t iter;
+
+    if((digits == (const uint8_t *)0) || (length < PASSWORD_MIN_LENGTH) || (length > PASSWORD_MAX_LENGTH))
+    {
+        return false;
+    }
+    OSSchedLock(&err);
+    admin = db.users[ADMIN_USER_INDEX];
+    iter  = db.kdf_iter;
+    OSSchedUnlock(&err);
+
+    return pin_verify(digits, length, admin.id, admin.salt, iter, admin.hash);
 }
 
 void App_Task(void *p_arg)
 {
     OS_PEND_DATA pend_tbl[2];
+    OS_ERR       err;
 
     (void)p_arg;
 
-    enter_state(ASKING_ID);
+    last_input = OSTimeGet(&err);
+    if(message[0] != '\0')
+    {
+        show_message(message, ASKING_ID);       /* boot message (iteration 6) */
+    } else
+    {
+        enter_state(ASKING_ID);
+    }
 
     while(1)
     {
-        OS_ERR  err;
-        OS_TICK wait = 0u;              /* 0 = wait forever */
+        OS_TICK now;
+        OS_TICK wait;
+
+        /* Iteration 6: "alive" for the monitor, on every pass */
+        sup_checkin(SUP_APP);
+
+        if(hang_requested)
+        {
+            fault_spin_forever();               /* console "falla colgar" */
+        }
 
         render();
+
+        now  = OSTimeGet(&err);
+        wait = MS_TO_TICKS(HEARTBEAT_MS);       /* never forever: the monitor expects a check-in */
 
         /* Time left in the current state */
         if(deadline_active)
         {
-            int32_t left = (int32_t)(deadline - OSTimeGet(&err));
+            int32_t left = (int32_t)(deadline - now);
 
             if(left <= 0)
             {
                 on_timeout();
                 continue;
             }
-            wait = (OS_TICK)left;
+            if((OS_TICK)left < wait)
+            {
+                wait = (OS_TICK)left;
+            }
+        }
+
+        /* Next input of the demo script */
+        if(demo_active)
+        {
+            int32_t left = (int32_t)(demo_deadline - now);
+
+            if(left <= 0)
+            {
+                demo_tick();
+                continue;
+            }
+            if((OS_TICK)left < wait)
+            {
+                wait = (OS_TICK)left;
+            }
+        }
+
+        /* Rest mode after a while without users */
+        if(!resting && !demo_active && rest_allowed() &&
+           ((OS_TICK)(now - last_input) >= MS_TO_TICKS(REST_TIMEOUT_MS)))
+        {
+            enter_rest();
+            continue;
         }
 
         /* The CPU usage screen is refreshed periodically */
         if((state == ADMIN_MODE) && (admin_sub_mode == ADMIN_SUB_SHOW_CPU))
         {
-            if((wait == 0u) || (wait > MS_TO_TICKS(CPU_REFRESH_MS)))
+            if(wait > MS_TO_TICKS(CPU_REFRESH_MS))
             {
                 wait = MS_TO_TICKS(CPU_REFRESH_MS);
             }
@@ -384,7 +586,15 @@ void App_Task(void *p_arg)
 
         if(pend_tbl[0].RdyObjPtr != (OS_PEND_OBJ *)0)
         {
-            on_encoder(encoder_EventFromMsg(pend_tbl[0].RdyMsgPtr));
+            uint32_t code = (uint32_t)(uintptr_t)pend_tbl[0].RdyMsgPtr;
+
+            if(code >= (uint32_t)APP_REQ_DEMO)
+            {
+                on_request(code);
+            } else
+            {
+                on_encoder((encoder_event_t)code);
+            }
         }
 
         if(pend_tbl[1].RdyObjPtr != (OS_PEND_OBJ *)0)
@@ -405,10 +615,42 @@ void App_Task(void *p_arg)
  * ========================================================================== */
 
 /**
- * @brief Encoder rotation or button press.
+ * @brief Encoder rotation or button press of a real person.
  */
 static void on_encoder(encoder_event_t ev)
 {
+    OS_ERR err;
+
+    last_input = OSTimeGet(&err);
+
+    /* Iteration 6: the first touch only wakes the system up */
+    if(resting)
+    {
+        leave_rest();
+        return;
+    }
+    /* A real person during the demo: it gets out of the way */
+    if(demo_active)
+    {
+        demo_stop();
+        return;
+    }
+
+    handle_input(ev);
+}
+
+/**
+ * @brief One encoder input (real, or from the demo script).
+ */
+static void handle_input(encoder_event_t ev)
+{
+    /* Messages: any action ends them (a scrolling text can be long) */
+    if((state == SHOW_MESSAGE) || (state == ID_NOT_FOUND) || (state == BLOCKED) || (state == FLOOR_FULL))
+    {
+        on_timeout();
+        return;
+    }
+
     /* Any user action restarts the inactivity limit of data entry states */
     if(state_timing[state].restart_on_input)
     {
@@ -431,12 +673,37 @@ static void on_encoder(encoder_event_t ev)
  */
 static void on_card(void)
 {
+    OS_ERR err;
+    bool   virtual_swipe = card_reader_WasInjected();
+
+    if(!virtual_swipe)
+    {
+        last_input = OSTimeGet(&err);
+        if(resting)
+        {
+            leave_rest();                   /* and the card is used at once */
+        }
+        if(demo_active)
+        {
+            demo_stop();                    /* a real person: the real database */
+        }
+    } else
+    {
+        demo_card = false;
+        if(!demo_active)
+        {
+            card_reader_Discard();          /* leftover of a demo that was stopped */
+            return;
+        }
+    }
+
     if((state == ASKING_ID) || (state == WAITING_ID) || (state == ID_NOT_FOUND))
     {
         track2_card_t card;
 
         if(card_reader_Read(&card) && (card.pan_length >= ID_LENGTH))
         {
+            trace_mark(MARK_CARD_READ, 0U);
             /* The ID is the first 8 digits of the PAN */
             memcpy(id, card.pan, ID_LENGTH);
             id_counter = ID_LENGTH;
@@ -444,10 +711,55 @@ static void on_card(void)
         } else
         {
             Vis_Post(VIS_EV_CARD_INVALID, 0U);
+            console_event(CON_EV_CARD_INVALID, 0U, 0U);
         }
     } else
     {
         card_reader_Discard();
+    }
+}
+
+/**
+ * @brief Requests posted with App_Request() (SW2, SW3, console).
+ */
+static void on_request(uint32_t request)
+{
+    OS_ERR err;
+
+    switch(request)
+    {
+        case APP_REQ_DEMO:
+            last_input = OSTimeGet(&err);
+            if(demo_active)
+            {
+                demo_stop();
+            } else
+            {
+                demo_start();
+            }
+            break;
+
+        case APP_REQ_REST:
+            last_input = OSTimeGet(&err);
+            if(resting)
+            {
+                leave_rest();
+            } else
+            {
+                if(demo_active)
+                {
+                    demo_stop();
+                }
+                enter_rest();
+            }
+            break;
+
+        case APP_REQ_HANG:
+            hang_requested = true;          /* top of the loop: never returns */
+            break;
+
+        default:
+            break;
     }
 }
 
@@ -460,6 +772,11 @@ static void on_timeout(void)
     {
         case ASKING_ID:
             enter_state(WAITING_ID);
+            break;
+
+        case SHOW_MESSAGE:
+            reset_session();
+            enter_state(msg_next);
             break;
 
         case ID_NOT_FOUND:
@@ -479,8 +796,10 @@ static void on_timeout(void)
                 blocked[active_user]    = true;         /* lockout */
                 fail_count[active_user] = 0U;
                 id_counter = 0U;
+                set_message("USUARIO BLOQUEADO");
                 enter_state(BLOCKED);
                 Vis_Post(VIS_EV_USER_BLOCKED, 0U);
+                console_event(CON_EV_BLOCKED, active_user, 0U);
             }
             break;
 
@@ -717,16 +1036,41 @@ static void enter_state(uint8_t new_state)
  */
 static void arm_timeout(void)
 {
-    OS_ERR err;
+    OS_ERR   err;
+    uint32_t ms = state_duration();
 
-    if(state_timing[state].ms != 0U)
+    if(ms != 0U)
     {
-        deadline = OSTimeGet(&err) + MS_TO_TICKS(state_timing[state].ms);
+        deadline = OSTimeGet(&err) + MS_TO_TICKS(ms);
         deadline_active = true;
     } else
     {
         deadline_active = false;
     }
+}
+
+/**
+ * @brief Duration of the current state: its fixed time, or longer for a
+ *        scrolling message that needs more time to be read once.
+ */
+static uint32_t state_duration(void)
+{
+    uint32_t ms = state_timing[state].ms;
+
+    if(is_message_state(state) && (state != OPENING))
+    {
+        uint32_t scroll = display_scroll_ms(message);
+
+        if(scroll != 0U)
+        {
+            scroll += MESSAGE_TAIL_MS;
+            if((state == SHOW_MESSAGE) || (scroll > ms))
+            {
+                ms = scroll;
+            }
+        }
+    }
+    return ms;
 }
 
 /**
@@ -746,13 +1090,13 @@ static void reset_session(void)
     adding_user      = false;
     show_from_admin  = false;
     id_in_use        = false;
-    leaving          = false;
     admin_sub_mode   = ADMIN_SUB_CANT;
 
     if(admin_session)
     {
         admin_session = false;
         Vis_Post(VIS_EV_ADMIN_EXIT, 0U);
+        console_event(CON_EV_ADMIN_OUT, 0U, 0U);
     }
 }
 
@@ -801,14 +1145,24 @@ static void render(void)
                 data = floor_text;
                 length = 4U;
                 display_print(data, length, selection, mode, hidden, 0U, status);
+                message_shown = 0U;
                 return;
             }
             break;
 
         case ID_NOT_FOUND:
-            data = id_in_use ? used_msg : id_nF;
-            length = 4U;
-            break;
+        case OPENING:
+        case BLOCKED:
+        case FLOOR_FULL:
+        case SHOW_MESSAGE:
+            /* Iteration 6: scrolling message, published once (the display
+             * ISR moves it); the latch LEDs while it is open */
+            if(message_shown != message_gen)
+            {
+                display_scroll(message, (state == OPENING) ? (uint8_t)ALL_LEDS_ON : (uint8_t)ALL_LEDS_OFF);
+                message_shown = message_gen;
+            }
+            return;
 
         case ASKING_PASSWORD:
             data = password_msg;
@@ -825,26 +1179,12 @@ static void render(void)
             hidden = true;                  /* TP1 showed the new PIN while changing it */
             break;
 
-        case OPENING:
-            data = leaving ? bye_msg : good;
-            length = leaving ? 3U : 4U;
-            status = ALL_LEDS_ON;
-            break;
 
         case WRONG_PASSWORD:
             data = wrong;
             length = (fail_count[active_user] < 3U) ? fail_count[active_user] : 3U;
             break;
 
-        case BLOCKED:
-            data = bad;
-            length = 3U;
-            break;
-
-        case FLOOR_FULL:
-            data = full_msg;
-            length = 4U;
-            break;
 
         case CHOOSING_FLOOR:
             floor_text[0] = CH_P;
@@ -946,6 +1286,7 @@ static void render(void)
     }
 
     display_print(data, length, selection, mode, hidden, row, status);
+    message_shown = 0U;                     /* a static frame replaced any message */
 }
 
 /* =============================================================================
@@ -1094,12 +1435,7 @@ static bool checkId(void)
 
 static bool matchPassword(void)
 {
-    if(password_counter != db.users[active_user].password_length)
-    {
-        return false;
-    }
-
-    return memcmp(password, db.users[active_user].password, password_counter) == 0;
+    return check_pin(active_user);
 }
 
 static void changeBrightness(bool dir)
@@ -1188,6 +1524,7 @@ static void id_entered(void)
             /* TP1 accepted it and created a duplicate */
             id_in_use = true;
             id_counter = 0U;
+            set_message("ID YA REGISTRADO");
             enter_state(ID_NOT_FOUND);
             Vis_Post(VIS_EV_ERROR, 0U);
         } else
@@ -1202,12 +1539,17 @@ static void id_entered(void)
     if(!exists)
     {
         id_counter = 0U;
+        set_message("ID NO REGISTRADO");
         enter_state(ID_NOT_FOUND);
         Vis_Post(VIS_EV_ID_UNKNOWN, 0U);
+        console_event(CON_EV_UNKNOWN_ID, 0U, 0U);
+        trace_mark(MARK_DENIED, 0U);
     } else if(blocked[active_user])
     {
+        set_message("USUARIO BLOQUEADO");
         enter_state(BLOCKED);
         Vis_Post(VIS_EV_USER_BLOCKED, 0U);
+        console_event(CON_EV_BLOCKED, active_user, 0U);
     } else
     {
         enter_state(SHOWING_ID);
@@ -1242,6 +1584,7 @@ static void password_entered(void)
         selection = 0U;
         enter_state(ADMIN_MODE);
         Vis_Post(VIS_EV_ADMIN_ENTER, 0U);
+        console_event(CON_EV_ADMIN_IN, 0U, 0U);
     } else
     {
         grant_access();
@@ -1253,10 +1596,15 @@ static void password_entered(void)
  */
 static void password_changed(void)
 {
-    memcpy(db.users[active_user].password, password, password_counter);
-    db.users[active_user].password_length = password_counter;
+    if(password_counter < PASSWORD_MIN_LENGTH)
+    {
+        return;                             /* ENTER is only offered with 4 digits or more */
+    }
+    set_user_pin(&db.users[active_user], password, password_counter);   /* new salt + hash */
+    memset(password, 0, sizeof(password));
 
     bool saved = save_users();              /* TP1 only changed it in RAM */
+    console_event(saved ? CON_EV_PIN_CHANGED : CON_EV_STORAGE_ERROR, active_user, 0U);
 
     id_counter = 0U;
     password_counter = 0U;
@@ -1287,13 +1635,16 @@ static void grant_access(void)
         inside &= (uint16_t)~(1U << active_user);
         occupancy[floor - 1U]--;
 
-        leaving = true;
-        enter_state(OPENING);               /* "bYE" */
+        set_message("HASTA LUEGO");
+        enter_state(OPENING);               /* was "bYE" */
         Vis_Post(VIS_EV_ACCESS_GRANTED, floor);
         Vis_Post(VIS_EV_OCCUPANCY, VIS_OCC_ARG(floor, occupancy[floor - 1U], VIS_OCC_OUT));
+        console_event(CON_EV_ACCESS_OUT, active_user, (uint8_t)((floor << 4) | occupancy[floor - 1U]));
+        trace_mark(MARK_ACCESS, floor);
         if(!save_occupancy())
         {
             Vis_Post(VIS_EV_ERROR, 0U);
+            console_event(CON_EV_STORAGE_ERROR, 0U, 0U);
         }
         return;
     }
@@ -1302,14 +1653,34 @@ static void grant_access(void)
 
     if(full && APP_BLOCK_WHEN_FULL)
     {
-        enter_state(FLOOR_FULL);            /* "FULL", the latch stays closed */
+        char text[24];
+
+        (void)fmt_snprintf(text, sizeof(text), "PISO %u LLENO", (unsigned)floor);
+        set_message(text);
+        enter_state(FLOOR_FULL);            /* was "FULL"; the latch stays closed */
         Vis_Post(VIS_EV_FLOOR_FULL, floor);
+        console_event(CON_EV_FLOOR_FULL, active_user, floor);
+        trace_mark(MARK_DENIED, floor);
         return;
     }
 
-    leaving = false;
-    enter_state(OPENING);                   /* "Good" */
+    if(counted)
+    {
+        char text[24];
+
+        (void)fmt_snprintf(text, sizeof(text), "ACCESO PISO %u", (unsigned)floor);
+        set_message(text);
+    } else
+    {
+        set_message("ACCESO");
+    }
+    enter_state(OPENING);                   /* was "Good" */
     Vis_Post(VIS_EV_ACCESS_GRANTED, floor);
+    trace_mark(MARK_ACCESS, floor);
+    if(!counted || full)
+    {
+        console_event(CON_EV_ACCESS, active_user, 0U);
+    }
 
     if(counted && !full)
     {
@@ -1319,9 +1690,11 @@ static void grant_access(void)
             inside |= (uint16_t)(1U << active_user);
         }
         Vis_Post(VIS_EV_OCCUPANCY, VIS_OCC_ARG(floor, occupancy[floor - 1U], VIS_OCC_IN));
+        console_event(CON_EV_ACCESS_IN, active_user, (uint8_t)((floor << 4) | occupancy[floor - 1U]));
         if(!save_occupancy())
         {
             Vis_Post(VIS_EV_ERROR, 0U);
+            console_event(CON_EV_STORAGE_ERROR, 0U, 0U);
         }
     }
 }
@@ -1341,7 +1714,9 @@ static void reset_counters(void)
             Vis_Post(VIS_EV_OCCUPANCY, VIS_OCC_ARG(f + 1U, 0U, VIS_OCC_SET));
         }
     }
-    Vis_Post(save_occupancy() ? VIS_EV_CONFIG_OK : VIS_EV_ERROR, 0U);
+    bool ok = save_occupancy();
+    Vis_Post(ok ? VIS_EV_CONFIG_OK : VIS_EV_ERROR, 0U);
+    console_event(ok ? CON_EV_COUNTERS_RESET : CON_EV_STORAGE_ERROR, 0U, 0U);
 }
 
 static void wrong_password(void)
@@ -1353,6 +1728,8 @@ static void wrong_password(void)
     password_counter = 0U;
     enter_state(WRONG_PASSWORD);
     Vis_Post(VIS_EV_WRONG_PIN, fail_count[active_user]);
+    console_event(CON_EV_WRONG_PIN, active_user, fail_count[active_user]);
+    trace_mark(MARK_DENIED, 0U);
 }
 
 /**
@@ -1384,9 +1761,9 @@ static void add_user(uint8_t floor)
 
     memset(&db.users[slot], 0xFF, sizeof(user_t));
     memcpy(db.users[slot].id, id, ID_LENGTH);
-    memcpy(db.users[slot].password, password, password_counter);
-    db.users[slot].password_length = password_counter;
     db.users[slot].floor = floor;
+    set_user_pin(&db.users[slot], password, password_counter);    /* salt + PBKDF2 */
+    memset(password, 0, sizeof(password));
     fail_count[slot] = 0U;
     blocked[slot] = false;
     inside &= (uint16_t)~(1U << slot);      /* already 0: delete_user() shifts the bits */
@@ -1398,8 +1775,10 @@ static void add_user(uint8_t floor)
     id_counter = 0U;
     password_counter = 0U;
     admin_sub_mode = ADMIN_SUB_CANT;
-    enter_state(OPENING);                   /* "Good", as in TP1 */
+    set_message(saved ? "USUARIO AGREGADO" : "ERROR AL GUARDAR");
+    enter_state(OPENING);                   /* "Good" in TP1 */
     Vis_Post(saved ? VIS_EV_CONFIG_OK : VIS_EV_ERROR, 0U);
+    console_event(saved ? CON_EV_USER_ADDED : CON_EV_STORAGE_ERROR, slot, floor);
 }
 
 /**
@@ -1453,6 +1832,7 @@ static void delete_user(uint8_t index)
     db_ok  = save_users();
 
     Vis_Post((rec_ok && db_ok) ? VIS_EV_CONFIG_OK : VIS_EV_ERROR, 0U);
+    console_event((rec_ok && db_ok) ? CON_EV_USER_DELETED : CON_EV_STORAGE_ERROR, index, 0U);
 }
 
 /**
@@ -1460,6 +1840,10 @@ static void delete_user(uint8_t index)
  */
 static bool save_users(void)
 {
+    if(demo_active)
+    {
+        return true;                        /* the demo database lives only in RAM */
+    }
     return storage_save(&db);
 }
 
@@ -1469,6 +1853,11 @@ static bool save_users(void)
 static bool save_occupancy(void)
 {
     occ_state_t st;
+
+    if(demo_active)
+    {
+        return true;                        /* the demo never touches the flash */
+    }
 
     st.inside = inside;
     for(uint8_t f = 0; f < VIS_FLOORS; f++)
@@ -1498,19 +1887,39 @@ static bool is_inside(uint8_t index)
 static void load_database(void)
 {
     db_load_t found = storage_load(&db);
+    db_info_t info;
 
-    if(found != DB_LOADED)
+    storage_get_info(&info);
+
+    if((found == DB_MIGRATED) && info.settings_kept)
+    {
+        /* Iteration 5 database: same users, layout and settings; only the
+         * PINs became hashes. Saved at once (then storage_scrub()). */
+        (void)save_users();
+        console_event(CON_EV_DB_MIGRATED, info.found_version, db.users_cant);
+    } else if(found != DB_LOADED)
     {
         uint16_t last;
 
         if(found == DB_NONE)
         {
             load_default_users();
+        } else
+        {
+            console_event(CON_EV_DB_MIGRATED, info.found_version, db.users_cant);
         }
         db.layout     = occlog_latest_layout(&last) ? (uint16_t)(last + 1U) : 0U;
         db.brightness = VIS_BRIGHTNESS_DEFAULT;
         db.color_mode = (uint8_t)VIS_COLORS_DEFAULT;
         (void)save_users();
+    } else
+    {
+        /* loaded as it is */
+    }
+
+    if(db.kdf_iter == 0U)
+    {
+        db.kdf_iter = (uint16_t)PIN_KDF_ITERATIONS;
     }
 
     /* Settings out of range (never expected): defaults */
@@ -1610,7 +2019,10 @@ static void confirm_setting(void)
 
     if(value != saved_setting)
     {
-        Vis_Post(save_users() ? VIS_EV_CONFIG_OK : VIS_EV_ERROR, 0U);
+        bool ok = save_users();
+
+        Vis_Post(ok ? VIS_EV_CONFIG_OK : VIS_EV_ERROR, 0U);
+        console_event(ok ? CON_EV_SETTING : CON_EV_STORAGE_ERROR, (uint8_t)(colors ? 0U : 1U), value);
     }
 }
 
@@ -1642,35 +2054,60 @@ static void revert_setting(void)
  */
 static void load_default_users(void)
 {
-    static const user_t defaults[] = {
-        /* id                          PIN                       len floor */
-        { {6, 0, 3, 1, 6, 7, 0, 9},   {0, 0, 0, 0, 0},          5, USER_FLOOR_NONE, 0xFF },  /* administrator */
-        { {4, 5, 4, 8, 3, 2, 0, 0},   {1, 0, 2, 2, 9},          5, 1, 0xFF },                /* card 1 (TP1) */
-        { {2, 0, 0, 0, 0, 0, 0, 2},   {2, 2, 2, 2, 0xFF},       4, 1, 0xFF },                /* card 2 */
-        { {3, 0, 0, 0, 0, 0, 0, 3},   {3, 3, 3, 3, 0xFF},       4, 1, 0xFF },                /* card 3 */
-        { {4, 0, 6, 6, 6, 3, 4, 1},   {0, 4, 2, 8, 0xFF},       4, 2, 0xFF },                /* card 4 (TP1) */
-        { {5, 0, 0, 0, 0, 0, 0, 5},   {5, 5, 5, 5, 0xFF},       4, 2, 0xFF },                /* card 5 */
-        { {6, 0, 0, 0, 0, 0, 0, 6},   {6, 6, 6, 6, 0xFF},       4, 2, 0xFF },                /* card 6 */
-        { {7, 0, 0, 0, 0, 0, 0, 7},   {7, 7, 7, 7, 0xFF},       4, 3, 0xFF },                /* card 7 */
-        { {8, 0, 0, 0, 0, 0, 0, 8},   {8, 8, 8, 8, 0xFF},       4, 3, 0xFF },                /* card 8 */
-        { {9, 0, 0, 0, 0, 0, 0, 9},   {9, 9, 9, 9, 0xFF},       4, 3, 0xFF },                /* card 9 */
+    typedef struct
+    {
+        uint8_t     id[ID_LENGTH];
+        const char *pin;
+        uint8_t     floor;
+    } default_user_t;
+
+    /* Factory credentials: in the firmware only to build the first database
+     * (a product would force the administrator to change them) */
+    static const default_user_t defaults[] = {
+        { {6, 0, 3, 1, 6, 7, 0, 9}, "00000", USER_FLOOR_NONE },    /* administrator */
+        { {4, 5, 4, 8, 3, 2, 0, 0}, "10229", 1 },                  /* card 1 (TP1) */
+        { {2, 0, 0, 0, 0, 0, 0, 2}, "2222",  1 },                  /* card 2 */
+        { {3, 0, 0, 0, 0, 0, 0, 3}, "3333",  1 },                  /* card 3 */
+        { {4, 0, 6, 6, 6, 3, 4, 1}, "0428",  2 },                  /* card 4 (TP1) */
+        { {5, 0, 0, 0, 0, 0, 0, 5}, "5555",  2 },                  /* card 5 */
+        { {6, 0, 0, 0, 0, 0, 0, 6}, "6666",  2 },                  /* card 6 */
+        { {7, 0, 0, 0, 0, 0, 0, 7}, "7777",  3 },                  /* card 7 */
+        { {8, 0, 0, 0, 0, 0, 0, 8}, "8888",  3 },                  /* card 8 */
+        { {9, 0, 0, 0, 0, 0, 0, 9}, "9999",  3 },                  /* card 9 */
     };
+    const uint8_t count = (uint8_t)(sizeof(defaults) / sizeof(defaults[0]));
 
     _Static_assert(sizeof(defaults) / sizeof(defaults[0]) <= USERS_IN_SYSTEM_MAX, "too many default users");
 
     memset(db.users, 0xFF, sizeof(db.users));
-    memcpy(db.users, defaults, sizeof(defaults));
-    db.users_cant = (uint8_t)((sizeof(defaults) / sizeof(defaults[0])) - 1U);
+    db.kdf_iter = (uint16_t)PIN_KDF_ITERATIONS;
+
+    for(uint8_t i = 0; i < count; i++)
+    {
+        uint8_t pin[PASSWORD_MAX_LENGTH];
+        uint8_t len = (uint8_t)strlen(defaults[i].pin);
+
+        for(uint8_t k = 0; k < len; k++)
+        {
+            pin[k] = (uint8_t)(defaults[i].pin[k] - '0');
+        }
+        memcpy(db.users[i].id, defaults[i].id, ID_LENGTH);
+        db.users[i].floor = defaults[i].floor;
+        set_user_pin(&db.users[i], pin, len);
+    }
+    db.users_cant = (uint8_t)(count - 1U);
 }
 
 /**
- * @brief Writes the CPU usage measured by the OS statistic task.
+ * @brief Writes the CPU load of the last second (iteration 6: measured with
+ *        time stamps, because with WFI in the idle task the OS statistic
+ *        cannot measure it any more; see power.h).
  *        Examples: "3.45" (< 10 %), "34.5" (< 100 %), "100".
  * @return Number of characters.
  */
 static uint8_t format_cpu_usage(uint8_t text[DISPLAY_COUNT])
 {
-    uint16_t usage = debug_tp_cpu_usage();      /* hundredths of a percent */
+    uint16_t usage = power_cpu_load();          /* hundredths of a percent */
 
     if(usage < 1000U)
     {
@@ -1693,3 +2130,273 @@ static uint8_t format_cpu_usage(uint8_t text[DISPLAY_COUNT])
     text[2] = 0U;
     return 3U;
 }
+
+/* =============================================================================
+ * ITERATION 6
+ * ========================================================================== */
+
+/**
+ * @brief Text of the next message state (scrolling if it does not fit).
+ */
+static void set_message(const char *text)
+{
+    uint32_t i = 0U;
+
+    for(; (i < MESSAGE_MAX) && (text[i] != '\0'); i++)
+    {
+        message[i] = text[i];
+    }
+    message[i] = '\0';
+    message_gen++;
+    if(message_gen == 0U)
+    {
+        message_gen = 1U;                   /* 0 means "a static frame" */
+    }
+}
+
+/**
+ * @brief Shows a message (boot, demo) and then goes to next_state.
+ */
+static void show_message(const char *text, uint8_t next_state)
+{
+    set_message(text);
+    msg_next = next_state;
+    enter_state(SHOW_MESSAGE);
+}
+
+static bool is_message_state(uint8_t s)
+{
+    return (s == OPENING) || (s == ID_NOT_FOUND) || (s == BLOCKED) ||
+           (s == FLOOR_FULL) || (s == SHOW_MESSAGE);
+}
+
+/**
+ * @brief New PIN of a user: a fresh random salt and its PBKDF2 hash.
+ */
+static void set_user_pin(user_t *u, const uint8_t *pin, uint8_t len)
+{
+    (void)pin_new_salt(u->salt);
+    pin_hash(pin, len, u->id, u->salt, db.kdf_iter, u->hash);
+}
+
+/**
+ * @brief The PIN being entered against the stored hash of a user.
+ */
+static bool check_pin(uint8_t index)
+{
+    bool ok;
+
+    if((password_counter < PASSWORD_MIN_LENGTH) || (index > db.users_cant))
+    {
+        return false;
+    }
+    trace_mark(MARK_PIN_CHECK, index);
+    ok = pin_verify(password, password_counter, db.users[index].id, db.users[index].salt,
+                    db.kdf_iter, db.users[index].hash);
+    trace_mark(MARK_PIN_DONE, ok ? 1U : 0U);
+    return ok;
+}
+
+/**
+ * @brief Rest mode is allowed only when nobody is using the device.
+ */
+static bool rest_allowed(void)
+{
+    return !admin_session && !adding_user &&
+           ((state == ASKING_ID) || ((state == WAITING_ID) && (id_counter == 0U)));
+}
+
+static void enter_rest(void)
+{
+    reset_session();
+    state = ASKING_ID;
+    deadline_active = false;                /* no state timers while resting */
+    resting = true;
+    display_sleep(true);
+    Vis_Post(VIS_EV_REST, 1U);
+    console_event(CON_EV_REST, 1U, 0U);
+}
+
+static void leave_rest(void)
+{
+    resting = false;
+    display_sleep(false);
+    Vis_Post(VIS_EV_REST, 0U);
+    console_event(CON_EV_REST, 0U, 0U);
+    reset_session();
+    enter_state(ASKING_ID);
+}
+
+/**
+ * @brief Occupancy of the three floors to Vis (the bars fill or drain).
+ */
+static void post_occupancy_set(void)
+{
+    for(uint8_t f = 0; f < VIS_FLOORS; f++)
+    {
+        (void)Vis_Post(VIS_EV_OCCUPANCY, VIS_OCC_ARG(f + 1U, occupancy[f], VIS_OCC_SET));
+    }
+}
+
+/**
+ * @brief Demo: the real state is put aside and a demo database (RAM) takes
+ *        its place. The PINs of the demo users are hashed like real ones.
+ */
+static void demo_start(void)
+{
+    OS_ERR             err;
+    uint8_t            count;
+    const demo_user_t *users = demo_users(&count);
+
+    if(resting)
+    {
+        leave_rest();
+    }
+    reset_session();
+
+    /* Put the real state aside */
+    saved_db = db;
+    memcpy(saved_occupancy, occupancy, sizeof(saved_occupancy));
+    saved_inside = inside;
+    memcpy(saved_fail_count, fail_count, sizeof(saved_fail_count));
+    memcpy(saved_blocked, blocked, sizeof(saved_blocked));
+
+    demo_active = true;                     /* from here on nothing is saved */
+    console_event(CON_EV_DEMO, 1U, 0U);
+
+    /* Demo database */
+    memset(db.users, 0xFF, sizeof(db.users));
+    memset(occupancy, 0, sizeof(occupancy));
+    memset(fail_count, 0, sizeof(fail_count));
+    memset(blocked, 0, sizeof(blocked));
+    inside = 0U;
+    if(count > USERS_IN_SYSTEM_MAX)
+    {
+        count = USERS_IN_SYSTEM_MAX;
+    }
+    for(uint8_t i = 0; i < count; i++)
+    {
+        uint8_t pin[PASSWORD_MAX_LENGTH];
+        uint8_t len = (uint8_t)strlen(users[i].pin);
+
+        for(uint8_t k = 0; (k < len) && (k < PASSWORD_MAX_LENGTH); k++)
+        {
+            pin[k] = (uint8_t)(users[i].pin[k] - '0');
+        }
+        memcpy(db.users[i].id, users[i].id, ID_LENGTH);
+        db.users[i].floor = users[i].floor;
+        set_user_pin(&db.users[i], pin, len);
+        sup_checkin(SUP_APP);               /* hashing takes a while */
+
+        if(users[i].inside && (users[i].floor >= 1U) && (users[i].floor <= VIS_FLOORS))
+        {
+            inside |= (uint16_t)(1U << i);
+            occupancy[users[i].floor - 1U]++;
+        }
+    }
+    db.users_cant = (uint8_t)(count - 1U);
+    post_occupancy_set();
+
+    demo_rewind();
+    demo_card = false;
+    demo_deadline = OSTimeGet(&err);        /* first step at once */
+}
+
+/**
+ * @brief End of the demo (script finished, SW2, or a real person): the real
+ *        state comes back.
+ */
+static void demo_stop(void)
+{
+    OS_ERR err;
+
+    if(!demo_active)
+    {
+        return;
+    }
+    last_input = OSTimeGet(&err);           /* a minute of normal screen before resting */
+
+    db = saved_db;
+    memcpy(occupancy, saved_occupancy, sizeof(occupancy));
+    inside = saved_inside;
+    memcpy(fail_count, saved_fail_count, sizeof(fail_count));
+    memcpy(blocked, saved_blocked, sizeof(blocked));
+    demo_active = false;
+
+    if(demo_card)
+    {
+        card_reader_Discard();              /* a virtual swipe not consumed yet */
+        demo_card = false;
+    }
+
+    reset_session();
+    enter_state(ASKING_ID);
+    post_occupancy_set();
+    console_event(CON_EV_DEMO, 0U, 0U);
+}
+
+/**
+ * @brief Executes the next input of the demo script.
+ */
+static void demo_tick(void)
+{
+    OS_ERR     err;
+    demo_act_t act;
+
+    if(!demo_next(&act))
+    {
+        demo_stop();
+        return;
+    }
+
+    switch(act.kind)
+    {
+        case DEMO_ACT_RIGHT: handle_input(ENC_EV_RIGHT); break;
+        case DEMO_ACT_LEFT:  handle_input(ENC_EV_LEFT);  break;
+        case DEMO_ACT_PRESS: handle_input(ENC_EV_PRESS); break;
+
+        case DEMO_ACT_SWIPE:
+            /* A Track 2 bit stream, decoded by the card driver like a real one */
+            demo_card = card_reader_Inject(act.pan, act.pan_length);
+            break;
+
+        case DEMO_ACT_TEXT:
+            reset_session();
+            show_message(act.text, ASKING_ID);
+            break;
+
+        default:
+            break;
+    }
+
+    demo_deadline = OSTimeGet(&err) + MS_TO_TICKS(act.delay_ms);
+}
+
+/**
+ * @brief Message of the first screen after an abnormal reset or a failed
+ *        self-test (the details are in the console).
+ */
+static void boot_message(char *text, uint32_t size)
+{
+    const bb_info_t *bb = bb_info();
+
+    text[0] = '\0';
+
+    if(post_failed())
+    {
+        (void)fmt_snprintf(text, size, "FALLA AUTOTEST %s", post_first_failure());
+    } else if(bb->abnormal)
+    {
+        if((bb->srs0 & RCM_SRS0_WDOG_MASK) != 0U)
+        {
+            (void)fmt_snprintf(text, size, "REINICIO POR WATCHDOG");
+        } else
+        {
+            (void)fmt_snprintf(text, size, "REINICIO POR FALLA");
+        }
+    } else
+    {
+        /* normal start-up: straight to "-Id-" */
+    }
+}
+

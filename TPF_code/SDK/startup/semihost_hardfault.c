@@ -64,6 +64,8 @@
 //
 // ****************************************************************************
 
+#define __SEMIHOST_HARDFAULT_DISABLE
+
 // Allow handler to be removed by setting a define (via command line)
 #if !defined (__SEMIHOST_HARDFAULT_DISABLE)
 

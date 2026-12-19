@@ -44,7 +44,7 @@
                                                             /* --------------------- MISCELLANEOUS ------------------ */
 #define  OS_CFG_MSG_POOL_SIZE            100u               /* Maximum number of messages                             */
 
-#define  OS_CFG_ISR_STK_SIZE             512u               /* Stack size of ISR stack (number of CPU_STK elements)   */
+#define  OS_CFG_ISR_STK_SIZE             768u               /* Stack size of ISR stack (number of CPU_STK elements)   */
                                                             /* TPF Grupo 2: 128u -> 512u. Five NVIC levels can nest */
                                                             /* (SysTick, card, display, encoder, flash): worst case */
                                                             /* 1312 bytes at -O0 (GCC -fcallgraph-info), > 512 bytes */

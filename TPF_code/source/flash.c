@@ -11,6 +11,7 @@
 #include "hardware.h"
 #include "board.h"
 #include "isr_os.h"
+#include "trace.h"
 #include <string.h>
 
 /*******************************************************************************
@@ -209,6 +210,7 @@ static bool flashLaunchCommand(void)
 
     OSSemSet(&flashDoneSem, (OS_SEM_CTR)0, &err);      /* discard any stale post */
 
+    trace_flash(true, FTFE->FCCOB0);                    /* iteration 6: flash row of the Gantt chart */
     FTFE->FSTAT  = FTFE_FSTAT_CCIF_MASK;                /* launch: CCIF goes to 0 */
     FTFE->FCNFG |= FTFE_FCNFG_CCIE_MASK;                /* IRQ when CCIF returns to 1 */
 
@@ -327,6 +329,8 @@ void FTFE_IRQHandler(void)
     OS_ERR err;
 
     ISR_OS_ENTER();
+
+    trace_flash(false, 0U);
 
     FTFE->FCNFG &= (uint8_t)~FTFE_FCNFG_CCIE_MASK;
     (void)FTFE->FCNFG;                  /* read back: request removed before leaving */

@@ -47,6 +47,9 @@
             The message travels by value inside the queue pointer (as in the
             uC/OS-III manual, chapter 15), so there is no buffer to keep in
             scope and no memory to release.
+            Iteration 6: rest mode (the bars stay, at the lowest brightness,
+            redrawn once a second; the RGB LED off) and a check-in with the
+            monitor on every pass of the loop.
  ******************************************************************************/
 
 #ifndef VIS_H_
@@ -101,6 +104,8 @@ typedef enum
     VIS_EV_OCCUPANCY,       /**< arg: VIS_OCC_ARG(floor, persons, cause) */
     VIS_EV_FLOOR_FULL,      /**< arg: floor 1..3 (access refused: no room) */
     VIS_EV_COLOR_MODE,      /**< arg: vis_colors_t */
+    VIS_EV_REST,            /**< Iteration 6. arg: 1 rest mode (matrix dimmed, RGB LED off), 0 awake */
+    VIS_EV_FAULT,           /**< Iteration 6: fault injection, Vis blocks forever (console "falla bloquear") */
 
     VIS_EV_COUNT
 } vis_event_t;

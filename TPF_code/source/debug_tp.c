@@ -15,12 +15,6 @@
 
 static void output_low(pin_t pin);
 
-#if DEBUG_TP_ENABLE && (OS_CFG_APP_HOOKS_EN > 0u)
-/**
- * @brief uC/OS-III task switch hook (runs inside PendSV, interrupts disabled).
- */
-static void task_switch_hook(void);
-#endif
 
 /*******************************************************************************
  * VARIABLES WITH GLOBAL SCOPE
@@ -74,14 +68,8 @@ void debug_tp_INIT(void)
         }
     }
 
-#if DEBUG_TP_ENABLE && (OS_CFG_APP_HOOKS_EN > 0u)
-    {
-        CPU_SR_ALLOC();
-        CPU_CRITICAL_ENTER();
-        OS_AppTaskSwHookPtr = task_switch_hook;
-        CPU_CRITICAL_EXIT();
-    }
-#endif
+    /* Iteration 6: the task switch hook belongs to trace.c, which calls
+     * debug_tp_task_switch() on every context switch */
 }
 
 bool debug_tp_register_task(const OS_TCB *tcb, pin_t pin)
@@ -135,12 +123,9 @@ static void output_low(pin_t pin)
     gpioWrite(pin, LOW);
 }
 
-#if DEBUG_TP_ENABLE && (OS_CFG_APP_HOOKS_EN > 0u)
-static void task_switch_hook(void)
+void debug_tp_task_switch(const OS_TCB *next)
 {
-    /* OSTCBHighRdyPtr is the task that is about to run */
-    const OS_TCB *next = OSTCBHighRdyPtr;
-
+#if DEBUG_TP_ENABLE
     debug_tp_task_busy = (next != &OSIdleTaskTCB);
 
     if(debug_tp_task_busy || (debug_tp_isr_depth != 0U))
@@ -168,5 +153,7 @@ static void task_switch_hook(void)
             break;
         }
     }
-}
+#else
+    (void)next;
 #endif
+}

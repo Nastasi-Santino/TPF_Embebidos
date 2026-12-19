@@ -95,6 +95,23 @@ bool pitIsRunning(uint8_t ch)
     return (PIT->CHANNEL[ch].TCTRL & PIT_TCTRL_TEN_MASK) != 0U;
 }
 
+uint32_t pitFreeRunStart(uint8_t ch)
+{
+    if(ch >= PIT_CHANNELS)
+    {
+        return 0U;
+    }
+
+    pitModuleInit();
+
+    PIT->CHANNEL[ch].TCTRL = 0U;
+    PIT->CHANNEL[ch].LDVAL = 0xFFFFFFFFU;
+    PIT->CHANNEL[ch].TFLG  = PIT_TFLG_TIF_MASK;
+    PIT->CHANNEL[ch].TCTRL = PIT_TCTRL_TEN_MASK;        /* no TIE: never interrupts */
+
+    return ticksPerUs * 1000000U;
+}
+
 /*******************************************************************************
  * LOCAL FUNCTION DEFINITIONS
  ******************************************************************************/

@@ -18,6 +18,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "hardware.h"
 
 /*******************************************************************************
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
@@ -71,5 +72,22 @@ void pitRestartUs(uint8_t ch, uint32_t period_us);
  * @brief true if the channel is running.
  */
 bool pitIsRunning(uint8_t ch);
+
+/**
+ * @brief Iteration 6: starts a channel as a free-running 32-bit down-counter
+ *        (LDVAL = 0xFFFFFFFF, no interrupt). Read it with pitFreeRunCount().
+ * @details Used for time stamps: the PIT is clocked by the bus clock, which
+ *          keeps running in WAIT mode (WFI), unlike the core clock.
+ * @return The counter frequency in Hz (bus clock), 0 on error.
+ */
+uint32_t pitFreeRunStart(uint8_t ch);
+
+/**
+ * @brief Ticks elapsed since pitFreeRunStart() (wraps every 2^32 ticks).
+ */
+static inline uint32_t pitFreeRunCount(uint8_t ch)
+{
+    return ~PIT->CHANNEL[ch].CVAL;      /* the counter runs 0xFFFFFFFF .. 0 */
+}
 
 #endif /* PIT_H_ */

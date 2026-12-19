@@ -11,6 +11,7 @@
 #include "dma.h"
 #include "hardware.h"
 #include "isr_os.h"
+#include "trace.h"
 
 /*******************************************************************************
  * ENUMERATIONS AND STRUCTURES AND TYPEDEFS
@@ -311,6 +312,7 @@ bool DMA_start(uint8_t channel)
     if(channels[channel].debug_tp)
     {
         debug_tp_dma_begin();
+        trace_dma(true, channel);       /* iteration 6: DMA row of the Gantt chart */
     }
     dma->SERQ = DMA_SERQ_SERQ(channel);
 
@@ -328,6 +330,7 @@ bool DMA_stop(uint8_t channel)
     if(channels[channel].debug_tp)
     {
         debug_tp_dma_end();
+        trace_dma(false, channel);
     }
 
     return true;
@@ -445,6 +448,7 @@ static void channel_service(uint8_t channel)
     if((event == DMA_EVENT_MAJOR) && c->debug_tp)
     {
         debug_tp_dma_end();
+        trace_dma(false, channel);
     }
 
     if(c->callback != (DMA_callback_t)0)
@@ -499,6 +503,7 @@ void DMA_Error_IRQHandler(void)
         if(channels[ch].debug_tp)
         {
             debug_tp_dma_end();
+            trace_dma(false, ch);
         }
         if(channels[ch].callback != (DMA_callback_t)0)
         {

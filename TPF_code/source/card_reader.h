@@ -79,6 +79,26 @@ bool card_reader_Read(track2_card_t *card);
 void card_reader_Discard(void);
 
 /**
+ * @brief Iteration 6 (demo mode): a virtual swipe. Builds the Track 2 bit
+ *        stream a real card would produce (start sentinel, PAN, separator,
+ *        expiry, service code, end sentinel, LRC, odd parity per character)
+ *        into the capture buffer and posts the semaphore, as the ISR does at
+ *        the end of a swipe. The normal decoder reads it.
+ * @return false if a real swipe is in progress or not consumed yet.
+ */
+bool card_reader_Inject(const uint8_t *pan, uint8_t pan_length);
+
+/**
+ * @brief true if the swipe waiting to be read came from card_reader_Inject().
+ */
+bool card_reader_WasInjected(void);
+
+/**
+ * @brief true if the swipe waiting to be read came from card_reader_Inject().
+ */
+bool card_reader_WasInjected(void);
+
+/**
  * @brief Blocks until a swipe is captured or the timeout expires.
  * @param timeout_ticks OS ticks (0 = forever).
  * @return true if a swipe is waiting to be read.

@@ -1,9 +1,6 @@
 /***************************************************************************//**
   @file     gpio.c
   @brief    Simple GPIO Pin services driver implementation for Kinetis MCU
-  @details  RTOS version: the PORTx interrupt handlers are kernel-aware
-            (OSIntEnter/OSIntExit), so the registered callbacks may post to
-            uC/OS-III objects (semaphores, queues).
  ******************************************************************************/
 
 /*******************************************************************************
@@ -101,8 +98,7 @@ bool gpioIRQ(pin_t pin, uint8_t irqMode, pinIrqFun_t irqFun)
 
     PORT_Type * port = ports[portNum];
 
-    /* Other pins of this port may already be interrupting: the dispatcher
-     * tables are updated with interrupts disabled (a few cycles). */
+    /* Dispatcher tables updated with interrupts disabled */
     CPU_SR_ALLOC();
     CPU_CRITICAL_ENTER();
 

@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     fault_inject.c
-  @brief    Faults on purpose, to show the watchdog and the black box (iteration 6)
+  @brief    Faults on purpose, to show the watchdog and the black box
  ******************************************************************************/
 
 #include "fault_inject.h"
@@ -40,7 +40,7 @@ void fault_now(fault_kind_t kind)
         case FAULT_ISR:
             NVIC_SetPriority(SWI_IRQn, IRQ_PRIO_FAULT_ISR);
             NVIC_EnableIRQ(SWI_IRQn);
-            NVIC_SetPendingIRQ(SWI_IRQn);       /* software-triggered interrupt */
+            NVIC_SetPendingIRQ(SWI_IRQn);       /* Software-triggered interrupt */
             break;
 
         case FAULT_BUS:
@@ -55,7 +55,7 @@ void fault_now(fault_kind_t kind)
             volatile int32_t b = 0;
             volatile int32_t c;
 
-            SCB->CCR |= SCB_CCR_DIV_0_TRP_Msk;  /* without it, x / 0 = 0 on the Cortex-M */
+            SCB->CCR |= SCB_CCR_DIV_0_TRP_Msk;  /* Without it, x / 0 = 0 on the Cortex-M */
             c = a / b;
             (void)c;
             break;
@@ -83,7 +83,7 @@ __attribute__((noinline)) void fault_spin_forever(void)
 
     while(1)
     {
-        loops++;            /* never blocks, never checks in */
+        loops++;            /* Never blocks, never checks in */
     }
 }
 
@@ -97,7 +97,7 @@ void fault_block_forever(void)
 }
 
 /**
- * @brief The ISR that never returns (FAULT_ISR).
+ * @brief The ISR that never returns (FAULT_ISR)
  */
 void SWI_IRQHandler(void)
 {

@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     sha256.c
-  @brief    SHA-256 (FIPS 180-4) in software and with the K64 MMCAU (iteration 6)
+  @brief    SHA-256 (FIPS 180-4) in software and with the K64 MMCAU
  ******************************************************************************/
 
 /*******************************************************************************
@@ -15,10 +15,7 @@
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
  ******************************************************************************/
 
-/* ---- MMCAU programming model (K64 RM, chapter "MMCAU") ----------------------
- * Direct command register: up to three 9-bit commands per 32-bit write.
- * Indirect addresses: base + (command << 2) applies the command with the
- * written data (LDR, ADR) or returns a register (STR). */
+/* ---- MMCAU programming model (K64 RM, chapter "MMCAU") ---- */
 #define MMCAU_DIRECT        (*(volatile uint32_t *)0xE0081000U)
 #define MMCAU_INDIRECT(cmd) (*(volatile uint32_t *)(0xE0081800U + ((uint32_t)(cmd) << 2)))
 
@@ -52,7 +49,7 @@
 #define CASR_IC     0x01U       /**< Illegal command */
 #define CASR_DPE    0x02U       /**< DES parity error */
 
-/* ---- SHA-256 functions -------------------------------------------------------- */
+/* ---- SHA-256 functions ---- */
 #define ROTR(x, n)  (((x) >> (n)) | ((x) << (32U - (n))))
 #define CH(x, y, z) (((x) & (y)) ^ (~(x) & (z)))
 #define MAJ(x,y,z)  (((x) & (y)) ^ ((x) & (z)) ^ ((y) & (z)))
@@ -222,7 +219,7 @@ static uint32_t be32(const uint8_t *p)
 }
 
 /**
- * @brief Reference compression function (FIPS 180-4, 6.2.2).
+ * @brief Reference compression function (FIPS 180-4, 6.2.2)
  */
 static void compress_sw(uint32_t s[8], const uint8_t *p)
 {
@@ -258,9 +255,7 @@ static void compress_sw(uint32_t s[8], const uint8_t *p)
 }
 
 /**
- * @brief Compression function on the MMCAU (same algorithm, rounds in hardware).
- *        Runs with the scheduler locked: the coprocessor registers are not
- *        part of a task context.
+ * @brief Compression function on the MMCAU (same algorithm, rounds in hardware)
  */
 static void compress_mmcau(uint32_t s[8], const uint8_t *p)
 {
@@ -307,8 +302,7 @@ static void compress_mmcau(uint32_t s[8], const uint8_t *p)
 }
 
 /**
- * @brief FIPS 180-4 examples: "abc" (one block) and the 448-bit message (two
- *        blocks, the padding falls in a second block).
+ * @brief FIPS 180-4 test vectors ("abc" and the two-block message)
  */
 static bool kat(void)
 {

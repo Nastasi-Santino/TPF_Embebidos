@@ -18,9 +18,9 @@
  ******************************************************************************/
 
 #define FLASH_DB_MAGIC      0x55444231U    /**< "1BDU" in memory, same as TP1 */
-#define FLASH_DB_VERSION    5U             /**< v5: iteration 6 (hashed PINs) */
-#define FLASH_DB_V4         4U             /**< iteration 5 */
-#define FLASH_DB_V3         3U             /**< iteration 4 */
+#define FLASH_DB_VERSION    5U             /**< Current format (hashed PINs) */
+#define FLASH_DB_V4         4U             /**< Previous format (PINs in clear) */
+#define FLASH_DB_V3         3U             /**< Older format */
 #define V3_USERS            10U            /**< Slots of a v3 database */
 
 #if (PIN_KDF_ITERATIONS == 0U) || (PIN_KDF_ITERATIONS > 0xFFFFU)
@@ -32,7 +32,7 @@
  ******************************************************************************/
 
 /**
- * @brief Database image in a sector (v5): 784 bytes, 98 phrases.
+ * @brief Database image in a sector (v5): 784 bytes, 98 phrases
  */
 typedef struct
 {
@@ -47,13 +47,13 @@ typedef struct
     uint16_t layout;                        /**< Slot layout generation (occ_log.h) */
     uint8_t  brightness;
     uint8_t  color_mode;
-    uint16_t kdf_iter;                      /**< PBKDF2 iterations of the hashes (v4: reserved 0xFFFF) */
+    uint16_t kdf_iter;                      /**< PBKDF2 iterations (v4: reserved 0xFFFF) */
 
     user_t   users[USERS_IN_SYSTEM_MAX];
 } flash_database_t;
 
 /**
- * @brief User of the formats v3 and v4 (PIN in clear), only read to migrate.
+ * @brief User of the formats v3 and v4 (PIN in clear), only read to migrate
  */
 typedef struct
 {
@@ -64,7 +64,7 @@ typedef struct
     uint8_t reserved;
 } legacy_user_t;
 
-/** Database image of iteration 5 (v4) */
+/** Database image, format v4 */
 typedef struct
 {
     uint32_t      magic;
@@ -79,7 +79,7 @@ typedef struct
     legacy_user_t users[USERS_IN_SYSTEM_MAX];
 } flash_database_v4_t;
 
-/** Database image of iteration 4 (v3) */
+/** Database image, format v3 */
 typedef struct
 {
     uint32_t      magic;
@@ -89,7 +89,7 @@ typedef struct
     legacy_user_t users[V3_USERS];
 } flash_database_v3_t;
 
-/** Which copy holds the database in use */
+/* Which copy holds the database in use */
 typedef enum
 {
     COPY_NONE = 0,
@@ -122,8 +122,7 @@ static bool blank(uint32_t address);
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
  ******************************************************************************/
 
-/* Only the application task loads and saves (the flash driver serializes the
- * commands anyway) */
+/* Only the application task loads and saves (the flash driver serializes the commands anyway) */
 static copy_t    current = COPY_NONE;       /**< Copy in use (the next save writes the other one) */
 static uint16_t  current_seq;
 static db_info_t info;
@@ -176,13 +175,12 @@ db_load_t storage_load(database_t *db)
         return DB_LOADED;
     }
 
-    /* No v5 copy: the next save goes to B (or to the copy that does not hold
-     * the old database), so the old one stays until the new one is complete */
+    /* No v5 copy yet: the old database stays until the new one is complete */
     current     = COPY_NONE;
     current_seq = 0U;
     info.copy   = '-';
 
-    /* Iteration 5 (v4): users and settings kept, PINs hashed now */
+    /* Users and settings kept, PINs hashed now */
     {
         const flash_database_v4_t *va = valid_v4(DB_SECTOR_A);
         const flash_database_v4_t *vb = valid_v4(DB_SECTOR_B);
@@ -211,7 +209,7 @@ db_load_t storage_load(database_t *db)
         }
     }
 
-    /* Iteration 4 (v3, sector A): keep its users */
+    /* Keep its users */
     {
         const flash_database_v3_t *v3 = (const flash_database_v3_t *)flash_Ptr(DB_SECTOR_A);
 
@@ -221,7 +219,7 @@ db_load_t storage_load(database_t *db)
         {
             migrate_users(db, v3->users, v3->users_cant);
             info.found_version = FLASH_DB_V3;
-            current = COPY_A;                   /* write B first, then A can be scrubbed */
+            current = COPY_A;                   /* Write B first, then A can be scrubbed */
             return DB_MIGRATED;
         }
     }
@@ -232,7 +230,7 @@ db_load_t storage_load(database_t *db)
 
 bool storage_save(const database_t *db)
 {
-    /* static: 784 bytes kept off the task stack (only the application task saves) */
+    /* Static: 784 bytes kept off the task stack (only the application task saves) */
     static flash_database_t image;
     uint32_t target;
     uint16_t seq;
@@ -263,7 +261,7 @@ bool storage_save(const database_t *db)
 
     if(!flash_WriteSector(target, &image, sizeof(image)))
     {
-        return false;                       /* the copy in use is intact */
+        return false;                       /* The copy in use is intact */
     }
 
     current     = (target == DB_SECTOR_A) ? COPY_A : COPY_B;
@@ -293,7 +291,7 @@ uint32_t storage_scrub(void)
         if((s == ((current == COPY_A) ? DB_SECTOR_A : DB_SECTOR_B)) ||
            (valid_copy(s) != (const flash_database_t *)0) || blank(s))
         {
-            continue;               /* the copy in use, the older v5 copy, or empty */
+            continue;               /* The copy in use, the older v5 copy, or empty */
         }
         if(flash_EraseSector(s))
         {
@@ -317,7 +315,7 @@ void storage_get_info(db_info_t *out)
  ******************************************************************************/
 
 /**
- * @brief The v5 copy at `address`, or NULL if it is not complete and intact.
+ * @brief The v5 copy at `address`, or NULL if it is not complete and intact
  */
 static const flash_database_t *valid_copy(uint32_t address)
 {
@@ -343,7 +341,7 @@ static const flash_database_t *valid_copy(uint32_t address)
 }
 
 /**
- * @brief The v4 copy (iteration 5) at `address`, or NULL.
+ * @brief The v4 copy at `address`, or NULL
  */
 static const flash_database_v4_t *valid_v4(uint32_t address)
 {
@@ -366,8 +364,7 @@ static const flash_database_v4_t *valid_v4(uint32_t address)
 }
 
 /**
- * @brief Sanity of the users of an image whose CRC is correct (a CRC only
- *        proves that the image is the one that was written).
+ * @brief Checks the users of an image with a correct CRC
  */
 static bool valid_users(const user_t *users, uint8_t users_cant)
 {
@@ -422,7 +419,7 @@ static bool valid_legacy(const legacy_user_t *users, uint8_t users_cant)
 }
 
 /**
- * @brief v3/v4 users -> v5: a new salt and the hash of each PIN.
+ * @brief v3/v4 users -> v5: a new salt and the hash of each PIN
  */
 static void migrate_users(database_t *db, const legacy_user_t *old, uint8_t users_cant)
 {
@@ -442,7 +439,7 @@ static void migrate_users(database_t *db, const legacy_user_t *old, uint8_t user
 }
 
 /**
- * @brief true if the whole sector reads 0xFF.
+ * @brief True if the whole sector reads 0xFF
  */
 static bool blank(uint32_t address)
 {

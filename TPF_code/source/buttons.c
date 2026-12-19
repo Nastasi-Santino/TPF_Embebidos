@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     buttons.c
-  @brief    SW2 and SW3 of the FRDM-K64F (iteration 6)
+  @brief    SW2 and SW3 of the FRDM-K64F
  ******************************************************************************/
 
 #include "buttons.h"
@@ -41,7 +41,7 @@ bool buttons_INIT(void)
 }
 
 /**
- * @brief First edge of a press: accepted; edges in the next 250 ms: bounces.
+ * @brief First edge of a press: accepted; edges in the next 250 ms: bounces
  */
 static bool accept(OS_TICK *last)
 {

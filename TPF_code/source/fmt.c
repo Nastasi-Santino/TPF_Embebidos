@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     fmt.c
-  @brief    Small printf-style formatter (iteration 6)
+  @brief    Small printf-style formatter
  ******************************************************************************/
 
 #include "fmt.h"
@@ -31,7 +31,7 @@ static void pad(out_t *o, char c, int n)
 }
 
 /**
- * @brief Unsigned number in base 10 or 16, right/left aligned.
+ * @brief Unsigned number in base 10 or 16, right/left aligned
  */
 static void number(out_t *o, uint32_t v, unsigned base, bool upper, bool negative,
                    int width, bool left, bool zero)
@@ -94,7 +94,7 @@ int fmt_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap)
         int  width = 0;
         int  prec = -1;
 
-        /* flags */
+        /* Flags */
         while((*fmt == '-') || (*fmt == '0'))
         {
             if(*fmt == '-')
@@ -106,7 +106,7 @@ int fmt_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap)
             }
             fmt++;
         }
-        /* width */
+        /* Width */
         if(*fmt == '*')
         {
             width = va_arg(ap, int);
@@ -118,7 +118,7 @@ int fmt_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap)
                 width = (width * 10) + (*fmt++ - '0');
             }
         }
-        /* precision (strings) */
+        /* Precision (strings) */
         if(*fmt == '.')
         {
             fmt++;
@@ -135,7 +135,7 @@ int fmt_vsnprintf(char *buf, size_t size, const char *fmt, va_list ap)
                 }
             }
         }
-        /* length: int and long are both 32 bits */
+        /* Length: int and long are both 32 bits */
         while(*fmt == 'l')
         {
             fmt++;

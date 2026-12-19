@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     monitor.c
-  @brief    Supervisor: per-task watchdog and periodic measurements (iteration 6)
+  @brief    Supervisor: per-task watchdog and periodic measurements
  ******************************************************************************/
 
 /*******************************************************************************
@@ -85,7 +85,7 @@ const char *sup_name(sup_id_t id)
 
 void monitor_start_watchdog(void)
 {
-    wdog_enable(MONITOR_WDOG_MS, true, true);   /* breadcrumb on, locked until the next reset */
+    wdog_enable(MONITOR_WDOG_MS, true, true);   /* Breadcrumb on, locked until the next reset */
     wdog_refresh();
 }
 
@@ -114,9 +114,7 @@ void Monitor_Task(void *p_arg)
         }
         if(overdue)
         {
-            /* Somebody crossed its deadline. Every task silent for a while is
-             * a suspect; the one with the highest priority is the cause (it
-             * starves the ones below it). */
+            /* Somebody crossed its deadline */
             for(uint8_t i = 0; i < SUP_COUNT; i++)
             {
                 if((sup[i].tcb != (OS_TCB *)0) &&
@@ -141,7 +139,7 @@ void Monitor_Task(void *p_arg)
             /* No more refreshes: the watchdog resets the MCU */
         } else
         {
-            /* waiting for the reset */
+            /* Waiting for the reset */
         }
 
         /* ---- CPU load window ---- */

@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     wdog.c
-  @brief    K64 watchdog (WDOG) driver (iteration 6)
+  @brief    K64 watchdog (WDOG) driver
  ******************************************************************************/
 
 #include "wdog.h"
@@ -19,20 +19,20 @@ static void unlock(void)
 {
     WDOG->UNLOCK = WDOG_UNLOCK_KEY1;
     WDOG->UNLOCK = WDOG_UNLOCK_KEY2;
-    __NOP();                            /* one bus clock before the first write */
+    __NOP();                            /* One bus clock before the first write */
     __NOP();
 }
 
 void wdog_enable(uint32_t timeout_ms, bool breadcrumb, bool lock)
 {
     uint16_t ctrl = (uint16_t)(WDOG_STCTRLH_WDOGEN_MASK |     /* on */
-                               WDOG_STCTRLH_WAITEN_MASK |     /* keeps counting during WFI */
+                               WDOG_STCTRLH_WAITEN_MASK |     /* Keeps counting during WFI */
                                WDOG_STCTRLH_STOPEN_MASK |
                                WDOG_STCTRLH_RESERVED);         /* CLKSRC = 0: LPO; DBGEN = 0 */
 
     if(timeout_ms < 4U)
     {
-        timeout_ms = 4U;                /* minimum time-out of the WDOG */
+        timeout_ms = 4U;                /* Minimum time-out of the WDOG */
     }
     if(breadcrumb)
     {
@@ -87,5 +87,5 @@ uint16_t wdog_reset_count(void)
 
 void wdog_clear_reset_count(void)
 {
-    WDOG->RSTCNT = 0xFFFFU;             /* write 1 to clear */
+    WDOG->RSTCNT = 0xFFFFU;             /* Write 1 to clear */
 }

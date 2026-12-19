@@ -21,14 +21,13 @@ static void output_low(pin_t pin);
  ******************************************************************************/
 
 volatile uint32_t debug_tp_isr_depth = 0U;
-volatile bool     debug_tp_task_busy = true;   /* the start task is running */
+volatile bool     debug_tp_task_busy = true;   /* The start task is running */
 
 /*******************************************************************************
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
  ******************************************************************************/
 
-/* Tasks with their own test point. Written with interrupts disabled, read by
- * the task switch hook (which also runs with interrupts disabled). */
+/* Tasks with their own test point */
 static const OS_TCB *task_tcb[DEBUG_TP_MAX_TASKS];
 static pin_t         task_pin[DEBUG_TP_MAX_TASKS];
 static uint8_t       task_count;
@@ -42,16 +41,12 @@ void debug_tp_INIT(void)
 {
     output_low(PIN_TP_ISR);
     output_low(PIN_TP_CPU);
-    gpioWrite(PIN_TP_CPU, HIGH);        /* the start task is running */
+    gpioWrite(PIN_TP_CPU, HIGH);        /* The start task is running */
     output_low(PIN_TP_APP);
     output_low(PIN_TP_VIS);
     output_low(PIN_TP_DMA);
 
-    /* Spares: driven low so the PCB pins never float. A spare that is used
-     * as the matrix output (fallback wiring) or as the matrix presence input
-     * (WS2812_PIN_FEEDBACK) is left to the ws2812 driver.
-     * (Compared at run time: PB, PC... are enum constants, invisible to #if.
-     * The compiler folds these conditions.) */
+    /* Spares: driven low so the PCB pins never float */
     static const pin_t spares[] = { PIN_TP_SPARE1, PIN_TP_SPARE2, PIN_TP_SPARE3 };
 
     for(uint8_t i = 0; i < (uint8_t)(sizeof(spares) / sizeof(spares[0])); i++)
@@ -59,7 +54,7 @@ void debug_tp_INIT(void)
 #ifdef WS2812_PIN_FEEDBACK
         if(spares[i] == WS2812_PIN_FEEDBACK)
         {
-            continue;               /* input of the matrix presence detection */
+            continue;               /* Input of the matrix presence detection */
         }
 #endif
         if(spares[i] != PIN_WS2812)
@@ -68,8 +63,7 @@ void debug_tp_INIT(void)
         }
     }
 
-    /* Iteration 6: the task switch hook belongs to trace.c, which calls
-     * debug_tp_task_switch() on every context switch */
+    /* Called from the task switch hook in trace.c */
 }
 
 bool debug_tp_register_task(const OS_TCB *tcb, pin_t pin)
@@ -136,8 +130,7 @@ void debug_tp_task_switch(const OS_TCB *next)
         DEBUG_TP_CLR(PIN_TP_CPU);
     }
 
-    /* Per-task test points: lower the one of the task leaving the CPU and
-     * raise the one of the task that is about to run (if it has one). */
+    /* Lower the test point of the task leaving, raise the one of the next task */
     if(task_on >= 0)
     {
         DEBUG_TP_CLR(task_pin[task_on]);

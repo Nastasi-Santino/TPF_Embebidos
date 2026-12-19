@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     timestamp.c
-  @brief    Free-running time stamps (iteration 6)
+  @brief    Free-running time stamps
  ******************************************************************************/
 
 #include "timestamp.h"

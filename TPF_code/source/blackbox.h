@@ -1,28 +1,6 @@
 /***************************************************************************//**
   @file     blackbox.h
-  @brief    Reset cause and "black box" (iteration 6)
-  @details  What happened before the last reset, kept in RAM that the
-            start-up code neither copies nor zeroes (section .noinit). It
-            survives every reset except a power cut, and it never touches the
-            flash: the administrator reads it over the console.
-
-            Sources of a record:
-              - CPU faults: own HardFault, MemManage, BusFault and UsageFault
-                handlers save the registers the core stacked (R0-R3, R12, LR,
-                PC, xPSR), the fault status registers (CFSR, HFSR, MMFAR,
-                BFAR) and the running task, then reset the MCU (or stop at a
-                breakpoint if a debugger is connected).
-              - Watchdog "breadcrumb": the WDOG interrupt ~5 us before the
-                watchdog reset saves where the CPU was stuck (PC, LR, task,
-                or the ISR that never returned).
-              - Supervisor (monitor.c): a task that did not check in saves
-                its name, how long it has been silent, and what kernel object
-                it is waiting on.
-              - Console: a requested reset.
-            At start-up bb_boot() reads the reset cause (RCM_SRS0/SRS1),
-            counts the boots since power-on, matches the cause with the
-            record of the previous boot, and runs the watchdog test of the
-            self-test (POST) after a power-on reset.
+  @brief    Reset cause and "black box"
  ******************************************************************************/
 
 #ifndef BLACKBOX_H_
@@ -40,8 +18,7 @@
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
  ******************************************************************************/
 
-/** 1: after a power-on reset, check that the watchdog really resets the MCU
- *  (costs one extra reset of ~10 ms at power-on). */
+/* 1: test that the watchdog resets the MCU after a power-on reset */
 #ifndef BB_WDOG_TEST_AT_POR
 #define BB_WDOG_TEST_AT_POR     1
 #endif
@@ -65,7 +42,7 @@ typedef enum
     BB_MANUAL           /**< Reset requested from the console */
 } bb_type_t;
 
-/** One record (fault, hang or breadcrumb) */
+/* One record (fault, hang or breadcrumb) */
 typedef struct
 {
     uint32_t magic;             /**< BB_RECORD_MAGIC if the record is valid */
@@ -92,7 +69,7 @@ typedef struct
     char     object[BB_NAME_LEN + 4U];  /**< BB_TASK_HUNG: name of the object it waits on */
 } bb_record_t;
 
-/** What bb_boot() found */
+/* What bb_boot() found */
 typedef struct
 {
     uint8_t  srs0;              /**< RCM_SRS0 of this reset */
@@ -116,44 +93,42 @@ typedef struct
  ******************************************************************************/
 
 /**
- * @brief Start-up: reset cause, boot counter, watchdog test (it may reset
- *        the MCU and come back here). Call first in main(), after hw_Init().
+ * @brief Start-up: reset cause, boot counter and watchdog test (may reset once)
  */
 void bb_boot(void);
 
 /**
- * @brief Results of bb_boot() and the records.
+ * @brief Results of bb_boot() and the records
  */
 const bb_info_t *bb_info(void);
 
 /**
- * @brief Enables the separate MemManage/BusFault/UsageFault handlers (more
- *        precise than one HardFault). Call once at start-up.
+ * @brief Enables the separate MemManage/BusFault/UsageFault handlers
  */
 void bb_enable_fault_handlers(void);
 
 /**
- * @brief Supervisor: saves the record of a hung task (the reset follows).
+ * @brief Supervisor: saves the record of a hung task (the reset follows)
  */
 void bb_task_hung(OS_TCB *tcb, uint8_t task_id, uint32_t age_ms);
 
 /**
- * @brief Console: saves a BB_MANUAL record and resets the MCU.
+ * @brief Console: saves a BB_MANUAL record and resets the MCU
  */
 void bb_reset(void) __attribute__((noreturn));
 
 /**
- * @brief true if this boot follows a reset requested from the console.
+ * @brief True if this boot follows a reset requested from the console
  */
 bool bb_was_manual(void);
 
 /**
- * @brief Forgets the records (console).
+ * @brief Forgets the records (console)
  */
 void bb_clear(void);
 
 /**
- * @brief Text of a record type and of a reset cause (for the console).
+ * @brief Text of a record type and of a reset cause (for the console)
  */
 const char *bb_type_name(uint8_t type);
 

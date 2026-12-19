@@ -1,17 +1,6 @@
 /***************************************************************************//**
   @file     display.h
   @brief    4-digit 7-segment display and status LEDs (display board)
-  @details  RTOS version. In TP1 print() had to be called on every pass of
-            the main loop, and it only refreshed one column when the PISR set
-            a flag (polling). Now:
-              - The multiplexing and the brightness PWM run in the PIT0 ISR,
-                independently of the application.
-              - display_print() is called only when the content changes. It
-                builds the four digits and publishes them to the ISR inside a
-                short critical section (5 bytes).
-            The rendering rules (EDITING / COMPLETE modes, private input,
-            selection with decimal point, status LED combinations) are the
-            same as in TP1.
  ******************************************************************************/
 
 #ifndef DISPLAY_H_
@@ -54,7 +43,7 @@ enum
 };
 
 /**
- * @brief Brightness levels (10% to 100%).
+ * @brief Brightness levels (10% to 100%)
  */
 enum
 {
@@ -81,17 +70,15 @@ enum
 
 /*******************************************************************************
  * CHARACTER CODES (index of the segment table)
- * In TP1 these were one-letter macros (b, d, a, t...), which collide with any
- * variable of the same name. They now have the CH_ prefix.
  ******************************************************************************/
 
 /* Encoder selection actions (the glyph index doubles as the action code) */
-#define KEY_BACKSPACE        10  /**< Delete last digit      (glyph "|-") */
-#define KEY_CLEAR            11  /**< Clear active buffer    (glyph "H")  */
-#define KEY_BRIGHTNESS       12  /**< Brightness adjustment  (glyph "b")  */
-#define KEY_CHANGE_PASS      13  /**< Change password        (glyph "C")  */
-#define KEY_CANCEL           14  /**< Cancel                 (glyph "r")  */
-#define KEY_ENTER            15  /**< Confirm                (glyph "J")  */
+#define KEY_BACKSPACE        10  /**< Delete last digit (glyph "|-") */
+#define KEY_CLEAR            11  /**< Clear active buffer (glyph "H") */
+#define KEY_BRIGHTNESS       12  /**< Brightness adjustment (glyph "b") */
+#define KEY_CHANGE_PASS      13  /**< Change password (glyph "C") */
+#define KEY_CANCEL           14  /**< Cancel (glyph "r") */
+#define KEY_ENTER            15  /**< Confirm (glyph "J") */
 
 #define CH_r          14  /**< 'r' */
 #define CH_H          11  /**< 'H' */
@@ -116,8 +103,8 @@ enum
 #define CH_BLANK      28  /**< ' ' (new) */
 #define CH_U          29  /**< 'U' (new) */
 #define CH_L          30  /**< 'L' (new) */
-#define CH_Y          31  /**< 'Y' (iteration 5: "bYE") */
-/* Iteration 6: letters for the scrolling text */
+#define CH_Y          31  /**< 'Y' */
+/* Letters for the scrolling text */
 #define CH_c          32  /**< 'c' */
 #define CH_h          33  /**< 'h' */
 #define CH_G_FULL     34  /**< 'G' without the middle segment (CH_G is a '6') */
@@ -126,7 +113,7 @@ enum
 #define CH_UNDERSCORE 37  /**< '_' */
 #define CH_EQUAL      38  /**< '=' */
 
-/** OR-ed with a character code in COMPLETE mode: lights the decimal point */
+/* OR-ed with a character code in COMPLETE mode: lights the decimal point */
 #define CH_DP         0x80U
 
 /*******************************************************************************
@@ -134,63 +121,54 @@ enum
  ******************************************************************************/
 
 /**
- * @brief Initializes the shift registers and starts the refresh ISR (PIT0).
- * @return true on success.
+ * @brief Initializes the shift registers and starts the refresh ISR (PIT0)
+ * @return True on success
  */
 bool display_INIT(void);
 
 /**
- * @brief Sets the displayed content.
- * @details Thread-safe: the new frame is published to the refresh ISR in a
- *          short critical section. Call it only when something changes.
- * @param data Character codes (may be NULL if data_length is 0).
- * @param data_length Number of valid characters in data.
- * @param selection Character shown in the cursor position (EDITING mode).
- * @param mode EDITING or COMPLETE.
- * @param private true to replace the entered characters by dashes.
- * @param row Group of 4 characters shown in COMPLETE mode.
- * @param status Status LED combination.
+ * @brief Sets the displayed content
+ * @param data Character codes (may be NULL if data_length is 0)
+ * @param data_length Number of valid characters in data
+ * @param selection Character shown in the cursor position (EDITING mode)
+ * @param mode EDITING or COMPLETE
+ * @param private True to replace the entered characters by dashes
+ * @param row Group of 4 characters shown in COMPLETE mode
+ * @param status Status LED combination
  */
 void display_print(const uint8_t *data, uint8_t data_length,
                    uint8_t selection, uint8_t mode, bool private, uint8_t row, uint8_t status);
 
 /**
- * @brief Iteration 6: scrolling text. The text enters from the right and
- *        moves one character every DISPLAY_SCROLL_STEP_MS, then starts again
- *        after a gap, until the next display_print() or display_scroll().
- *        The refresh ISR moves it: the task only publishes the text once.
- *        Texts of up to 4 characters are shown still.
- * @param text ASCII (upper or lower case, digits, space, '-', '.' lights the
- *        decimal point of the previous character). Letters the display
- *        cannot draw are approximated (M, N, K, V, W, X, Z).
- * @param status Status LED combination.
+ * @brief Shows a scrolling text (moved by the refresh ISR)
+ * @param text ASCII text ('.' lights the dot of the previous character)
+ * @param status Status LED combination
  */
 void display_scroll(const char *text, uint8_t status);
 
 /**
- * @brief Time to show the whole text once (to size the state durations).
+ * @brief Time to show the whole text once (to size the state durations)
  */
 uint32_t display_scroll_ms(const char *text);
 
 /**
- * @brief Character code of an ASCII character (for display_print()).
+ * @brief Character code of an ASCII character (for display_print())
  */
 uint8_t display_ascii(char c);
 
 /**
- * @brief Iteration 6, rest mode: true turns the display off (outputs
- *        disabled, refresh interrupt stopped); false turns it back on.
+ * @brief Rest mode: true turns the display off, false turns it back on
  */
 void display_sleep(bool sleep);
 
 /**
- * @brief Sets the brightness (software PWM).
- * @param brightness Level from TEN_PERCENT_BRIGTHNESS (1) to HUNDRED_PERCENT_BRIGTHNESS (10).
+ * @brief Sets the brightness (software PWM)
+ * @param brightness Level from TEN_PERCENT_BRIGTHNESS (1) to HUNDRED_PERCENT_BRIGTHNESS (10)
  */
 void display_setBrightness(uint8_t brightness);
 
 /**
- * @brief Current brightness level (1..10).
+ * @brief Current brightness level (1..10)
  */
 uint8_t display_getBrightness(void);
 

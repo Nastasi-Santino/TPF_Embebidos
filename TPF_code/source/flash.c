@@ -171,7 +171,7 @@ void flash_GetStats(flash_stats_t *out)
         return;
     }
 
-    CPU_CRITICAL_ENTER();           /* consistent copy without taking the mutex */
+    CPU_CRITICAL_ENTER();           /* Consistent copy without taking the mutex */
     *out = flash_stats;
     CPU_CRITICAL_EXIT();
 }
@@ -181,7 +181,7 @@ void flash_GetStats(flash_stats_t *out)
  ******************************************************************************/
 
 /**
- * @brief Reserves the FTFE for the calling task.
+ * @brief Reserves the FTFE for the calling task
  */
 static bool flashLock(void)
 {
@@ -201,23 +201,22 @@ static void flashUnlock(void)
 }
 
 /**
- * @brief Launches the command loaded in FCCOB and blocks the task until the
- *        command complete interrupt. Called with the mutex held.
+ * @brief Launches the command in FCCOB and blocks until the CCIF interrupt
  */
 static bool flashLaunchCommand(void)
 {
     OS_ERR err;
 
-    OSSemSet(&flashDoneSem, (OS_SEM_CTR)0, &err);      /* discard any stale post */
+    OSSemSet(&flashDoneSem, (OS_SEM_CTR)0, &err);      /* Discard any stale post */
 
-    trace_flash(true, FTFE->FCCOB0);                    /* iteration 6: flash row of the Gantt chart */
-    FTFE->FSTAT  = FTFE_FSTAT_CCIF_MASK;                /* launch: CCIF goes to 0 */
+    trace_flash(true, FTFE->FCCOB0);                    /* Flash row of the Gantt chart */
+    FTFE->FSTAT  = FTFE_FSTAT_CCIF_MASK;                /* Launch: CCIF goes to 0 */
     FTFE->FCNFG |= FTFE_FCNFG_CCIE_MASK;                /* IRQ when CCIF returns to 1 */
 
     (void)OSSemPend(&flashDoneSem, MS_TO_TICKS(FLASH_CMD_TIMEOUT_MS), OS_OPT_PEND_BLOCKING,
                     (CPU_TS *)0, &err);
 
-    FTFE->FCNFG &= (uint8_t)~FTFE_FCNFG_CCIE_MASK;     /* already off unless it timed out */
+    FTFE->FCNFG &= (uint8_t)~FTFE_FCNFG_CCIE_MASK;     /* Already off unless it timed out */
 
     if(err != OS_ERR_NONE)
     {
@@ -228,18 +227,17 @@ static bool flashLaunchCommand(void)
 }
 
 /**
- * @brief Loads the common part of a command. Returns false if the FTFE is busy.
+ * @brief Loads the common part of a command
  */
 static bool flashPrepare(uint8_t command, uint32_t address)
 {
-    /* With the mutex and the semaphore a command can only be running here if
-     * a previous one timed out: report the error instead of waiting. */
+    /* Only possible if a previous command timed out */
     if((FTFE->FSTAT & FTFE_FSTAT_CCIF_MASK) == 0U)
     {
         return false;
     }
 
-    /* Clear previous errors (w1c). Never use |= on FSTAT: it would launch a command. */
+    /* Clear previous errors (w1c) */
     FTFE->FSTAT = FTFE_FSTAT_RDCOLERR_MASK | FTFE_FSTAT_ACCERR_MASK | FTFE_FSTAT_FPVIOL_MASK;
 
     FTFE->FCCOB0 = command;
@@ -251,7 +249,7 @@ static bool flashPrepare(uint8_t command, uint32_t address)
 }
 
 /**
- * @brief Erase Sector command. Called with the mutex held.
+ * @brief Erase Sector command
  */
 static bool flashEraseSector(uint32_t address)
 {
@@ -274,7 +272,7 @@ static bool flashEraseSector(uint32_t address)
 }
 
 /**
- * @brief Program Phrase command. Called with the mutex held.
+ * @brief Program Phrase command
  */
 static bool flashProgramPhrase(uint32_t address, const uint8_t data[FLASH_PHRASE_SIZE])
 {
@@ -308,8 +306,7 @@ static bool flashProgramPhrase(uint32_t address, const uint8_t data[FLASH_PHRASE
 }
 
 /**
- * @brief The flash controller caches flash reads: invalidate it so that the
- *        new content is read back correctly.
+ * @brief Invalidates the flash cache so the new content is read back
  */
 static void flashInvalidateCache(void)
 {
@@ -321,8 +318,7 @@ static void flashInvalidateCache(void)
  ******************************************************************************/
 
 /**
- * @brief FTFE command complete. CCIE is level sensitive (CCIF stays 1), so it
- *        is disabled here before signaling the waiting task.
+ * @brief FTFE command complete
  */
 void FTFE_IRQHandler(void)
 {
@@ -333,7 +329,7 @@ void FTFE_IRQHandler(void)
     trace_flash(false, 0U);
 
     FTFE->FCNFG &= (uint8_t)~FTFE_FCNFG_CCIE_MASK;
-    (void)FTFE->FCNFG;                  /* read back: request removed before leaving */
+    (void)FTFE->FCNFG;                  /* Read back: request removed before leaving */
     OSSemPost(&flashDoneSem, OS_OPT_POST_1, &err);
 
     ISR_OS_EXIT();

@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     rng.c
-  @brief    RNGA: hardware random number generator of the K64 (iteration 6)
+  @brief    RNGA: hardware random number generator of the K64
  ******************************************************************************/
 
 #include "rng.h"

@@ -29,7 +29,7 @@
  ******************************************************************************/
 
 /**
- * @brief Busy-waits a few CPU cycles (sub-microsecond setup/hold times).
+ * @brief Busy-waits a few CPU cycles (sub-microsecond setup/hold times)
  */
 static inline void half_period_delay(void);
 
@@ -47,7 +47,7 @@ bool serial_out_INIT(void)
     gpioWrite(PIN_SERIAL, LOW);
     gpioWrite(PIN_SCLK, LOW);
     gpioWrite(PIN_RCLK, LOW);
-    gpioWrite(PIN_OE, LOW);     /* outputs enabled (active low) */
+    gpioWrite(PIN_OE, LOW);     /* Outputs enabled (active low) */
 
     /* Cycle counter used for the short delays (also enabled by CPU_Init) */
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -116,6 +116,6 @@ static inline void half_period_delay(void)
 
     while((DWT->CYCCNT - start) < SERIAL_OUT_HALF_PERIOD_CYCLES)
     {
-        /* sub-microsecond hardware delay: setup/hold time of the 74HC595 */
+        /* Sub-microsecond hardware delay: setup/hold time of the 74HC595 */
     }
 }

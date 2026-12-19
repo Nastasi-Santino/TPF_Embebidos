@@ -1,48 +1,6 @@
 /***************************************************************************//**
   @file     uart.h
-  @brief    UART driver (TP2 of the group) adapted to uC/OS-III (iteration 6)
-  @details  Same API as the TP2 driver (UART_init with UART_config_t,
-            UART_write, UART_read, UART_words_received, UART_tx_busy), same
-            register handling and the same circular buffers. What changes:
-
-            RTOS ADAPTATION
-              - The ISR is kernel-aware (ISR_OS_ENTER/EXIT) and signals the
-                tasks: rx semaphore when bytes arrive, tx semaphore when
-                there is room again in the transmit buffer.
-              - Waiting blocks the TASK, never the CPU: UART_read() pends on
-                the rx semaphore with a timeout; UART_write() pends when the
-                transmit buffer is full instead of overwriting it.
-              - UART_write() is thread-safe: a mutex per UART keeps the text
-                of two tasks from interleaving.
-              - UART_rx_semaphore() lets a task wait on the UART and on
-                other kernel objects at once (OSPendMulti), like the console.
-              - UART_init() creates kernel objects: call it from a task
-                (after OSInit()).
-
-            BUGS OF THE TP2 VERSION FIXED HERE
-              1. Baud rate fraction: BRFA was computed as 4*clk/baud - 32*SBR;
-                 the fine adjust is in 1/32 of the divider, so it is
-                 2*clk/baud - 32*SBR (at 115200 baud the error went from
-                 -0.45 % to +0.006 %; it worked by luck).
-              2. UART_write() did not check for room: more than 100 pending
-                 bytes overwrote data not yet sent.
-              3. Index update in two steps (++ then wrap): for an instant the
-                 ISR could see load == LENGTH and send the whole buffer again
-                 (non-FIFO mode). Now every index is written once.
-              4. TX FIFO depth hard-coded to 8 (UART2..5 have a 1-entry
-                 FIFO): now read from PFIFO.TXFIFOSIZE.
-              5. RX: with the FIFO, one byte was left in it on purpose and the
-                 idle-line interrupt read the rest; reading D with the FIFO
-                 empty sets RXUF and the IDLE flag was not cleared (interrupt
-                 storm). Now RWFIFO = 1 (one interrupt as soon as a byte
-                 arrives; at 115200 baud a byte every 87 us, irrelevant for
-                 the CPU) and no idle-line interrupt.
-              6. RX buffer overflow and line errors (OR, FE, NF, PF) are
-                 counted instead of silently corrupting the buffer.
-              7. UART_tx_busy() looked only at TIE: the last bytes could
-                 still be in the FIFO or the shifter. Now it checks TC.
-              8. The baud rate uses the real clocks (SystemCoreClock and the
-                 bus divider) instead of the __CORE_CLOCK__ constant.
+  @brief    UART driver (TP2 of the group) adapted to uC/OS-III
  ******************************************************************************/
 
 #ifndef UART_H_
@@ -123,7 +81,7 @@ typedef struct{
     uint8_t irq_priority;   /**< New: NVIC priority of the RX/TX interrupt (0..15) */
 }UART_config_t;
 
-/** Counters (for the console and for debugging) */
+/* Counters (for the console and for debugging) */
 typedef struct{
     uint32_t tx_bytes;
     uint32_t rx_bytes;
@@ -139,55 +97,48 @@ typedef struct{
  ******************************************************************************/
 
 /**
- * @brief Configures a UART, its pins and (non-blocking modes) its interrupt
- *        and kernel objects.
- * @note  Call from a task (after OSInit()).
- * @return false if the arguments are invalid, it was already initialized or
- *         a kernel object could not be created.
+ * @brief Configures a UART, its pins, interrupt and kernel objects
+ * @return false if the arguments are invalid or init failed
  */
 bool UART_init(UART_config_t config);
 
 /**
- * @brief Queues bytes for transmission.
- * @details Non-blocking mode: copies into the transmit buffer and returns;
- *          if the buffer is full the TASK waits (up to 1 s each time) until
- *          the ISR makes room. Thread-safe.
- * @return true if every byte was queued (false: timeout or not initialized).
+ * @brief Queues bytes for transmission
+ * @return True if every byte was queued (false: timeout or not initialized)
  */
 bool UART_write(uint8_t UART_num, const uint8_t * words, uint16_t length);
 
 /**
- * @brief Reads up to `length` received bytes.
- * @param timeout Ticks to wait for the first byte (0 = forever) if none is
- *        waiting. Non-blocking mode only; the polled mode waits for all of them.
- * @return Number of bytes copied (0 on timeout).
+ * @brief Reads up to `length` received bytes
+ * @param timeout Ticks to wait for the first byte (0 = forever) if none is waiting
+ * @return Number of bytes copied (0 on timeout)
  */
 uint16_t UART_read(uint8_t UART_num, uint8_t * words, uint16_t length, OS_TICK timeout);
 
 /**
- * @brief Bytes waiting in the receive buffer.
+ * @brief Bytes waiting in the receive buffer
  */
 uint16_t UART_words_received(uint8_t UART_num);
 
 /**
- * @brief true while something is still being transmitted (buffer, FIFO or shifter).
+ * @brief True while something is still being transmitted (buffer, FIFO or shifter)
  */
 bool UART_tx_busy(uint8_t UART_num);
 
 /**
- * @brief Waits (blocking the task) until everything was transmitted.
- * @param timeout Ticks (0 = forever).
- * @return false on timeout.
+ * @brief Waits (blocking the task) until everything was transmitted
+ * @param timeout Ticks (0 = forever)
+ * @return False on timeout
  */
 bool UART_flush(uint8_t UART_num, OS_TICK timeout);
 
 /**
- * @brief Semaphore posted by the ISR when bytes arrive (for OSPendMulti).
+ * @brief Semaphore posted by the ISR when bytes arrive (for OSPendMulti)
  */
 OS_SEM *UART_rx_semaphore(uint8_t UART_num);
 
 /**
- * @brief Copy of the counters.
+ * @brief Copy of the counters
  */
 void UART_stats(uint8_t UART_num, UART_stats_t *stats);
 

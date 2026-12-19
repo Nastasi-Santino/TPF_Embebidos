@@ -1,19 +1,6 @@
 /***************************************************************************//**
   @file     ws2812.c
   @brief    WS2812B LED chain driver: FTM3 PWM + eDMA, for uC/OS-III
-  @details  See ws2812.h. Timing of one frame (bus clock 50 MHz):
-              1 lead + 1536 data (+ 24 probe) + 241 reset slots of 1.26 us
-              = 2.24 ms (2.27 ms with the probe), one interrupt at the end.
-
-            Synchronization:
-              - mutex: serializes the API between tasks (frame buffer, LUT,
-                FTM/DMA start-up sequence).
-              - done_sem: posted by the DMA callback (kernel-aware ISR) when
-                a frame ends; the task that needs the buffer pends on it.
-              - busy: true while a frame is in flight. Set by the task before
-                starting the DMA, cleared by the callback at the end or by
-                the task when it aborts a frame (in a critical section); the
-                callback ignores a frame that was already aborted.
  ******************************************************************************/
 
 /*******************************************************************************
@@ -53,12 +40,10 @@
 #define PROBE_START         (DATA_START + DATA_SLOTS)
 #define RESET_START         (PROBE_START + PROBE_SLOTS)
 
-/* The DMA moves slots 1..FRAME_SLOTS-1 (slot 0 is loaded before starting).
- * CITER/BITER have 15 bits when channel linking is off. */
+/* The DMA moves slots 1..FRAME_SLOTS-1 (slot 0 is loaded before starting) */
 _Static_assert((FRAME_SLOTS - 1U) <= 32767U, "frame too long for one DMA major loop");
 
-/* After an aborted frame the line must stay low for the reset time before
- * the next one: whole ticks, +1 because the first tick may be partial. */
+/* Reset time after an aborted frame, in whole ticks (+1) */
 #define GAP_TICKS           ((OS_TICK)((((WS2812_RESET_US * (uint32_t)OSCfg_TickRate_Hz) + 999999U) / 1000000U) + 1U))
 
 #define PRESENCE_MISSES     2U          /**< Frames without probe bits before "absent" */
@@ -98,7 +83,7 @@ static void feedback_update(void);
  ******************************************************************************/
 
 #if WS2812_GAMMA
-/** round(255 * (v / 255)^2.2) */
+/* round(255 * (v / 255)^2.2) */
 static const uint8_t gamma22[256] = {
       0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   1,
       1,   1,   1,   1,   1,   1,   1,   1,   1,   2,   2,   2,   2,   2,   2,   2,
@@ -122,7 +107,7 @@ static const uint8_t gamma22[256] = {
 /* Owned by the holder of the mutex while no frame is in flight */
 static slot_t   frame[FRAME_SLOTS];     /**< One duty cycle (CnV) per bit, read by the DMA */
 static uint8_t  level[CHANNELS];        /**< Channel values after LUT and limiter (G, R, B) */
-static uint8_t  lut[256];               /**< gamma + brightness */
+static uint8_t  lut[256];               /**< Gamma + brightness */
 static slot_t   t0h_ticks;
 static slot_t   t1h_ticks;
 static uint16_t period_ticks;
@@ -189,9 +174,7 @@ bool ws2812_init(void)
     stats.presence = WS2812_PRESENCE_UNKNOWN;
     initialized = true;
 
-    /* Dark matrix from the start. It also proves the whole path: if this
-     * frame does not go out, the frame is aborted (DMA stopped, line low)
-     * and the caller learns that the matrix is not working. */
+    /* Dark matrix from the start */
     if(!ws2812_show(off) || !ws2812_wait(WS2812_TIMEOUT_MS))
     {
         if(busy)
@@ -228,8 +211,7 @@ bool ws2812_show(const ws2812_rgb_t leds[WS2812_LED_COUNT])
 
     if(need_gap)
     {
-        /* Abnormal end (abort or DMA error): the line is low again, keep it
-         * low for the reset time so the LEDs do not join two frames */
+        /* Abnormal end: keep the line low for the reset time */
         OSTimeDly(GAP_TICKS, OS_OPT_TIME_DLY, &err);
         need_gap = false;
     }
@@ -266,7 +248,7 @@ bool ws2812_wait(uint32_t timeout_ms)
 void ws2812_set_brightness(uint8_t value)
 {
     brightness = value;     /* 8-bit store: atomic */
-    lut_dirty  = true;      /* rebuilt by the next ws2812_show() */
+    lut_dirty  = true;      /* Rebuilt by the next ws2812_show() */
 }
 
 uint8_t ws2812_get_brightness(void)
@@ -287,7 +269,7 @@ void ws2812_get_status(ws2812_status_t *status)
     }
 
     CPU_SR_ALLOC();
-    CPU_CRITICAL_ENTER();                           /* consistent snapshot */
+    CPU_CRITICAL_ENTER();                           /* Consistent snapshot */
     status->frames           = stats.frames;
     status->dma_errors       = stats.dma_errors;
     status->timeouts         = stats.timeouts;
@@ -306,8 +288,7 @@ void ws2812_get_status(ws2812_status_t *status)
  ******************************************************************************/
 
 /**
- * @brief Bit timing in FTM ticks from the bus clock, checked against the
- *        datasheet tolerances.
+ * @brief Bit timing in FTM ticks from the bus clock, checked against the datasheet tolerances
  */
 static bool compute_timing(void)
 {
@@ -319,12 +300,12 @@ static bool compute_timing(void)
         return false;
     }
 
-    /* ticks = round(f * t) */
+    /* Ticks = round(f * t) */
     uint32_t period = ((bus_khz * WS2812_T_BIT_NS) + 500000U) / 1000000U;
     uint32_t t0h    = ((bus_khz * WS2812_T0H_NS) + 500000U) / 1000000U;
     uint32_t t1h    = ((bus_khz * WS2812_T1H_NS) + 500000U) / 1000000U;
 
-    /* back to ns, to check the tolerances */
+    /* Back to ns, to check the tolerances */
     uint32_t period_ns = (period * 1000000U) / bus_khz;
     uint32_t t0h_ns    = (t0h * 1000000U) / bus_khz;
     uint32_t t1h_ns    = (t1h * 1000000U) / bus_khz;
@@ -348,17 +329,17 @@ static bool compute_timing(void)
 }
 
 /**
- * @brief FTM3 (PWM + trigger), DMA channel and feedback pin.
+ * @brief FTM3 (PWM + trigger), DMA channel and feedback pin
  */
 static bool hardware_init(void)
 {
     const FTM_config_t ftm_cfg = {
         .ftm_num    = WS2812_FTM,
-        .clock      = FTM_CLOCK_SYSTEM,         /* bus clock */
+        .clock      = FTM_CLOCK_SYSTEM,         /* Bus clock */
         .prescaler  = FTM_PRESCALER_1,
-        .count_mode = FTM_COUNT_UP,             /* edge aligned */
+        .count_mode = FTM_COUNT_UP,             /* Edge aligned */
         .modulo     = (uint16_t)(period_ticks - 1U),
-        .update     = FTM_UPDATE_PERIOD_END,    /* each CnV lasts exactly one period */
+        .update     = FTM_UPDATE_PERIOD_END,    /* Each CnV lasts exactly one period */
         .irq_prio   = IRQ_PRIO_FTM,
         .os_aware   = false,                    /* no FTM interrupts are used */
     };
@@ -370,13 +351,13 @@ static bool hardware_init(void)
         .transfer_size      = (uint8_t)sizeof(slot_t),
         .minor_bytes        = (uint8_t)sizeof(slot_t),
         .source_offset      = (int16_t)sizeof(slot_t),
-        .destination_offset = 0,                /* always the same CnV */
+        .destination_offset = 0,                /* Always the same CnV */
         .major_count        = (uint16_t)(FRAME_SLOTS - 1U),
-        .one_shot           = true,             /* the channel stops at the end of the frame */
+        .one_shot           = true,             /* The channel stops at the end of the frame */
         .half_irq           = false,
         .callback           = dma_callback,
         .irq_prio           = IRQ_PRIO_DMA,
-        .os_aware           = true,             /* the callback posts done_sem */
+        .os_aware           = true,             /* The callback posts done_sem */
         .debug_tp           = true,             /* TP5 high while a frame is sent */
     };
 
@@ -402,8 +383,7 @@ static bool hardware_init(void)
 }
 
 /**
- * @brief lut[v] = gamma(v) scaled by the brightness. A non-zero color never
- *        becomes 0 because of the brightness (it would vanish at low levels).
+ * @brief lut[v] = gamma(v) scaled by the brightness
  */
 static void build_lut(void)
 {
@@ -427,8 +407,7 @@ static void build_lut(void)
 }
 
 /**
- * @brief Colors -> LUT -> current limiter -> one duty cycle per bit.
- *        Runs with the frame buffer free (previous frame finished).
+ * @brief Colors -> LUT -> current limiter -> one duty cycle per bit
  */
 static void encode(const ws2812_rgb_t *leds)
 {
@@ -462,7 +441,7 @@ static void encode(const ws2812_rgb_t *leds)
 
     /* 2. Current limiter: scale the whole frame (keeps the colors) */
     const uint32_t idle_ma = WS2812_LED_COUNT * WS2812_IDLE_MA_PER_LED;
-    uint32_t led_ma = ((sum * WS2812_MA_PER_CHANNEL) + 254U) / 255U;    /* rounded up */
+    uint32_t led_ma = ((sum * WS2812_MA_PER_CHANNEL) + 254U) / 255U;    /* Rounded up */
     bool     limited = false;
 
     if((idle_ma + led_ma) > WS2812_CURRENT_LIMIT_MA)
@@ -526,9 +505,7 @@ static void encode(const ws2812_rgb_t *leds)
 }
 
 /**
- * @brief Starts the frame: FTM stopped -> first bit loaded by hand -> DMA
- *        armed -> FTM running. With FTMEN = 0 the value the DMA writes in
- *        period k is used in period k+1, hence slot 0 is loaded here.
+ * @brief Starts the frame: FTM stopped -> first bit loaded by hand -> DMA armed -> FTM running
  */
 static bool start_frame(void)
 {
@@ -536,8 +513,8 @@ static bool start_frame(void)
 
     FTM_disable(WS2812_FTM);
     FTM_reset_counter(WS2812_FTM);
-    FTM_set_value(WS2812_FTM, WS2812_FTM_CH_PWM, (uint16_t)frame[0]);  /* stopped: applied now */
-    FTM_clear_flag(WS2812_FTM, WS2812_FTM_CH_TRIGGER);                 /* stale DMA request */
+    FTM_set_value(WS2812_FTM, WS2812_FTM_CH_PWM, (uint16_t)frame[0]);  /* Stopped: applied now */
+    FTM_clear_flag(WS2812_FTM, WS2812_FTM_CH_TRIGGER);                 /* Stale DMA request */
 #ifdef WS2812_PIN_FEEDBACK
     feedback_clear();
 #endif
@@ -563,8 +540,8 @@ static bool start_frame(void)
 }
 
 /**
- * @brief Blocks until no frame is in flight.
- * @return false if the frame did not end in time.
+ * @brief Blocks until no frame is in flight
+ * @return False if the frame did not end in time
  */
 static bool wait_idle(uint32_t timeout_ms)
 {
@@ -581,7 +558,7 @@ static bool wait_idle(uint32_t timeout_ms)
         (void)OSSemPend(&done_sem, ticks, OS_OPT_PEND_BLOCKING, (CPU_TS *)0, &err);
         if(err != OS_ERR_NONE)
         {
-            return !busy;   /* timeout (or a post just after it) */
+            return !busy;   /* Timeout (or a post just after it) */
         }
         /* a post from an earlier frame: check busy again */
     }
@@ -590,8 +567,7 @@ static bool wait_idle(uint32_t timeout_ms)
 }
 
 /**
- * @brief Gives up a frame that never ended: DMA stopped, line low, FTM
- *        stopped.
+ * @brief Gives up a frame that never ended: DMA stopped, line low, FTM stopped
  */
 static void abort_frame(void)
 {
@@ -608,11 +584,7 @@ static void abort_frame(void)
 }
 
 /**
- * @brief Leaves DIN low and the FTM stopped after a frame cut halfway (the
- *        line may be in the middle of a high pulse). CnV = 0 is loaded at
- *        the end of the current period, so after two periods the line is
- *        low for sure; then the counter can stop (the pin keeps its level).
- *        Waits ~2.5 us: only on the error paths (abort, DMA error).
+ * @brief Leaves DIN low and the FTM stopped after an aborted frame
  */
 static void stop_line_low(void)
 {
@@ -621,13 +593,13 @@ static void stop_line_low(void)
     FTM_set_value(WS2812_FTM, WS2812_FTM_CH_PWM, 0U);
     while((DWT->CYCCNT - start) < stop_cycles)
     {
-        /* two bit periods */
+        /* Two bit periods */
     }
     FTM_disable(WS2812_FTM);
 }
 
 /**
- * @brief DMA callback (kernel-aware ISR, priority IRQ_PRIO_DMA).
+ * @brief DMA callback (kernel-aware ISR, priority IRQ_PRIO_DMA)
  */
 static void dma_callback(uint8_t channel, DMA_event_t event)
 {
@@ -637,7 +609,7 @@ static void dma_callback(uint8_t channel, DMA_event_t event)
 
     if(!busy)
     {
-        return;             /* frame already aborted by the task */
+        return;             /* Frame already aborted by the task */
     }
 
     if(event == DMA_EVENT_MAJOR)
@@ -670,9 +642,7 @@ static uint16_t cycles_to_us(uint32_t cycles)
 
 #ifdef WS2812_PIN_FEEDBACK
 /**
- * @brief Feedback pin: input with pull-down (no wire = no edges = absent).
- *        IRQC = 0001 sets the port flag on a rising edge WITHOUT interrupt
- *        (it would also request a DMA, but no channel listens to this port).
+ * @brief Feedback pin: input with pull-down (no wire = no edges = absent)
  */
 static void feedback_init(void)
 {
@@ -690,8 +660,7 @@ static void feedback_clear(void)
 }
 
 /**
- * @brief End of a frame: the probe bits went out of DOUT of the last LED
- *        if, and only if, the whole chain is there. Called from the ISR.
+ * @brief End of a frame: probe bits came out only if the whole chain is there
  */
 static void feedback_update(void)
 {

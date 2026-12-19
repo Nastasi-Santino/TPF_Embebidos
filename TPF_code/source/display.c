@@ -17,10 +17,10 @@
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
  ******************************************************************************/
 
-/** Time slot of each digit: 4 digits x 2.5 ms = 10 ms -> 100 Hz refresh */
+/* Time slot of each digit: 4 digits x 2.5 ms = 10 ms -> 100 Hz refresh */
 #define DIGIT_PERIOD_US     (1000000U / (REFRESH_RATE_HZ * DISPLAY_COUNT))
 
-/** Number of brightness steps (the slot is divided in 10 parts, as in TP1) */
+/* Number of brightness steps (the slot is divided in 10 parts, as in TP1) */
 #define BRIGHTNESS_STEPS    10U
 
 /*******************************************************************************
@@ -28,17 +28,17 @@
  ******************************************************************************/
 
 /**
- * @brief PIT0 callback (short ISR, no OS calls): multiplexing and brightness PWM.
+ * @brief PIT0 callback (short ISR, no OS calls): multiplexing and brightness PWM
  */
 static void refresh_isr(void);
 
 /**
- * @brief Converts a character code to a 7-segment bitmask.
+ * @brief Converts a character code to a 7-segment bitmask
  */
 static uint8_t numberToSegments(uint8_t num, bool decimalPoint);
 
 /**
- * @brief Status LED to light during the next digit slot (same rules as TP1).
+ * @brief Status LED to light during the next digit slot (same rules as TP1)
  */
 static uint8_t next_led(uint8_t status, uint8_t column, uint8_t current);
 
@@ -46,19 +46,18 @@ static uint8_t next_led(uint8_t status, uint8_t column, uint8_t current);
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
  ******************************************************************************/
 
-/* Shared Thread -> ISR. Written only inside a critical section. */
+/* Shared Thread -> ISR. Written only inside a critical section */
 static volatile uint8_t frame_seg[DISPLAY_COUNT];   /**< Segments of each digit */
 static volatile uint8_t frame_status;               /**< Status LED combination */
 static volatile uint8_t duty = HUNDRED_PERCENT_BRIGTHNESS;  /**< Brightness, 1..10 (atomic byte) */
 
-/* Scrolling text (iteration 6): written by the task in a critical section,
- * advanced by the ISR. Segments are precomputed, so the ISR only indexes. */
+/* Scrolling text: written by the task (critical section), moved by the ISR */
 static uint8_t  scroll_seg[DISPLAY_SCROLL_MAX + DISPLAY_COUNT];
 static volatile uint8_t scroll_len;         /**< 0: no scrolling */
 static uint8_t  scroll_pos;                 /**< First character on the display */
 static uint16_t scroll_countdown;           /**< Slots until the next step */
 
-/** Slots of 2.5 ms */
+/* Slots of 2.5 ms */
 #define SLOTS(ms)   ((uint16_t)(((ms) * 1000U) / DIGIT_PERIOD_US))
 
 /* Private to the ISR */
@@ -88,7 +87,7 @@ bool display_INIT(void)
         .period_us = DIGIT_PERIOD_US,
         .callback  = refresh_isr,
         .irq_prio  = IRQ_PRIO_DISPLAY,
-        .os_aware  = false              /* short ISR: never calls the OS */
+        .os_aware  = false              /* Short ISR: never calls the OS */
     };
 
     if(!pitInit(PIT_CH_DISPLAY, &cfg))
@@ -110,7 +109,7 @@ void display_setBrightness(uint8_t brightness)
         brightness = HUNDRED_PERCENT_BRIGTHNESS;
     }
 
-    duty = brightness;      /* single byte: atomic for the ISR */
+    duty = brightness;      /* Single byte: atomic for the ISR */
 }
 
 uint8_t display_getBrightness(void)
@@ -134,9 +133,7 @@ void display_print(const uint8_t *data, uint8_t data_length,
 
         if(mode == EDITING)
         {
-            /* Last entered characters plus the selection (with decimal point) in
-             * the first free column. With 3 or more characters the selection is
-             * always in the last column. */
+            /* Last entered characters plus the selection (with decimal point) in the first free column */
             uint8_t selection_column;
 
             if(data_length >= DISPLAY_COUNT - 1U)
@@ -162,7 +159,7 @@ void display_print(const uint8_t *data, uint8_t data_length,
             }
         } else
         {
-            /* COMPLETE: 4 characters per row. Bit 7 of a code lights the decimal point. */
+            /* COMPLETE: 4 characters per row */
             index = (uint8_t)(column + row * DISPLAY_COUNT);
 
             if(index < data_length)
@@ -207,7 +204,7 @@ uint8_t display_ascii(char c)
         case 'H': case 'K': case 'k': case 'X': case 'x': return CH_H;
         case 'h':           return CH_h;
         case 'I': case 'i': return CH_I;
-        case 'J': case 'j': return KEY_ENTER;       /* the 'J' glyph */
+        case 'J': case 'j': return KEY_ENTER;       /* The 'J' glyph */
         case 'L': case 'l': return CH_L;
         case 'M': case 'm': return CH_M;
         case 'N': case 'n': return CH_n;
@@ -244,7 +241,7 @@ void display_scroll(const char *text, uint8_t status)
     {
         if((*p == '.') && (n != 0U))
         {
-            seg[n - 1U] |= 0x80U;           /* decimal point of the previous character */
+            seg[n - 1U] |= 0x80U;           /* Decimal point of the previous character */
             continue;
         }
         seg[n++] = numberToSegments(display_ascii(*p), false);
@@ -316,13 +313,13 @@ void display_sleep(bool sleep)
     {
         pitStop(PIT_CH_DISPLAY);
         isr_blank_pending = false;
-        gpioWrite(PIN_OE, HIGH);        /* outputs of the 74HC595 disabled: every segment off */
+        gpioWrite(PIN_OE, HIGH);        /* Outputs of the 74HC595 disabled: every segment off */
     } else if(!pitIsRunning(PIT_CH_DISPLAY))
     {
-        pitStart(PIT_CH_DISPLAY);       /* the next latch enables the outputs again */
+        pitStart(PIT_CH_DISPLAY);       /* The next latch enables the outputs again */
     } else
     {
-        /* already on */
+        /* Already on */
     }
     CPU_CRITICAL_EXIT();
 }
@@ -332,10 +329,7 @@ void display_sleep(bool sleep)
  ******************************************************************************/
 
 /**
- * @brief Two events per digit slot: "digit on" at the start of the slot and
- *        "blank" after brightness/10 of the slot. The next event is scheduled
- *        first, so the shift register time does not accumulate as jitter.
- *        At 100% brightness there is a single event per slot.
+ * @brief Two events per digit slot: digit on, then blank after brightness/10
  */
 static void refresh_isr(void)
 {
@@ -347,8 +341,7 @@ static void refresh_isr(void)
         serial_out(0x00U, isr_column, isr_led);
     } else
     {
-        /* Start of a new digit slot. The brightness is sampled once per slot,
-         * so a change in the middle of a slot never produces a bad timing. */
+        /* Start of a new digit slot */
         uint8_t level = duty;
 
         isr_column = (uint8_t)((isr_column + 1U) & (DISPLAY_COUNT - 1U));
@@ -412,10 +405,7 @@ static uint8_t next_led(uint8_t status, uint8_t column, uint8_t current)
     return led;
 }
 
-/**
- * @details Segment bitmask: bit0 = a, bit1 = b, bit2 = c, bit3 = d,
- *          bit4 = e, bit5 = f, bit6 = g, bit7 = decimal point.
- */
+/* Segment bitmask: bit0 = a ... bit6 = g, bit7 = dot */
 static uint8_t numberToSegments(uint8_t num, bool decimalPoint)
 {
     static const uint8_t segments[] = {

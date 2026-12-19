@@ -1,16 +1,6 @@
 /***************************************************************************//**
   @file     timestamp.h
-  @brief    Free-running time stamps (iteration 6)
-  @details  PIT channel PIT_CH_TIMESTAMP runs as a 32-bit counter clocked by
-            the bus clock (50 MHz: 20 ns per tick, wraps every 85.9 s).
-            Used by the trace, by the CPU/sleep accounting and to measure
-            code (the self-test, the crypto benchmark).
-
-            Why not the DWT cycle counter (what uC/CPU uses)? In WAIT mode
-            (WFI, iteration 6) the core clock stops and so does CYCCNT, but
-            the bus clock keeps running: the PIT measures sleeping time
-            correctly. Differences of two time stamps are valid across one
-            wrap: (uint32_t)(t1 - t0).
+  @brief    Free-running time stamps
  ******************************************************************************/
 
 #ifndef TIMESTAMP_H_
@@ -29,22 +19,22 @@
  ******************************************************************************/
 
 /**
- * @brief Starts the counter. Call once, before anything takes time stamps.
+ * @brief Starts the counter
  */
 void ts_init(void);
 
 /**
- * @brief Counter frequency in Hz (the bus clock, 50 MHz).
+ * @brief Counter frequency in Hz (the bus clock, 50 MHz)
  */
 uint32_t ts_hz(void);
 
 /**
- * @brief Ticks to microseconds (up to 2^32 ticks).
+ * @brief Ticks to microseconds (up to 2^32 ticks)
  */
 uint32_t ts_to_us(uint32_t ticks);
 
 /**
- * @brief Current time stamp (one 32-bit read of the PIT: atomic, ISR safe).
+ * @brief Current time stamp (one 32-bit read of the PIT: atomic, ISR safe)
  */
 static inline uint32_t ts_now(void)
 {

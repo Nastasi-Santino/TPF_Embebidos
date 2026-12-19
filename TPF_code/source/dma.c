@@ -17,7 +17,7 @@
  * ENUMERATIONS AND STRUCTURES AND TYPEDEFS
  ******************************************************************************/
 
-/** What the driver keeps of each channel */
+/* What the driver keeps of each channel */
 typedef struct
 {
     DMA_callback_t callback;
@@ -89,7 +89,7 @@ bool DMA_init(uint8_t error_irq_prio)
     if(claimed)
     {
         CPU_CRITICAL_EXIT();
-        return initialized;                 /* done (true) or still being done by another task */
+        return initialized;                 /* Done (true) or still being done by another task */
     }
     claimed = true;
     CPU_CRITICAL_EXIT();
@@ -114,7 +114,7 @@ bool DMA_init(uint8_t error_irq_prio)
     NVIC_SetPriority(DMA_Error_IRQn, error_irq_prio);
     NVIC_EnableIRQ(DMA_Error_IRQn);
 
-    initialized = true;                     /* channels can be configured from now on */
+    initialized = true;                     /* Channels can be configured from now on */
 
     return true;
 }
@@ -128,7 +128,7 @@ bool DMA_configure_channel(uint8_t channel, const DMA_channel_config_t *config)
         return false;
     }
 
-    /* ----- validation (same rules as the TP3 driver) ----- */
+    /* ----- validation (same rules as the TP3 driver) ---- */
     if((cfg->source == (volatile const void *)0) || (cfg->destination == (volatile void *)0))
     {
         return false;
@@ -187,7 +187,7 @@ bool DMA_configure_channel(uint8_t channel, const DMA_channel_config_t *config)
         return false;
     }
 
-    /* ----- allocation ----- */
+    /* ----- allocation ---- */
     CPU_SR_ALLOC();
     CPU_CRITICAL_ENTER();
     if(channels[channel].used)
@@ -198,10 +198,10 @@ bool DMA_configure_channel(uint8_t channel, const DMA_channel_config_t *config)
     channels[channel] = c;
     CPU_CRITICAL_EXIT();
 
-    /* ----- hardware (the channel is idle: ERQ was cleared in DMA_init) ----- */
+    /* ----- hardware (the channel is idle: ERQ was cleared in DMA_init) ---- */
     uint8_t size_code = (cfg->transfer_size == 1U) ? 0U : (cfg->transfer_size == 2U) ? 1U : 2U;
 
-    dmamux->CHCFG[channel] = 0;             /* the source must be changed while disabled */
+    dmamux->CHCFG[channel] = 0;             /* The source must be changed while disabled */
 
     dma->TCD[channel].CSR           = 0;
     dma->TCD[channel].SADDR         = (uint32_t)(uintptr_t)cfg->source;
@@ -235,7 +235,7 @@ bool DMA_configure_channel(uint8_t channel, const DMA_channel_config_t *config)
     dma->CDNE = DMA_CDNE_CDNE(channel);
     dma->CINT = DMA_CINT_CINT(channel);
     dma->CERR = DMA_CERR_CERR(channel);
-    dma->SEEI = DMA_SEEI_SEEI(channel);     /* errors go to DMA_Error_IRQHandler */
+    dma->SEEI = DMA_SEEI_SEEI(channel);     /* Errors go to DMA_Error_IRQHandler */
 
     NVIC_ClearPendingIRQ(dma_IRQn[0][channel]);
     if(irq)
@@ -312,7 +312,7 @@ bool DMA_start(uint8_t channel)
     if(channels[channel].debug_tp)
     {
         debug_tp_dma_begin();
-        trace_dma(true, channel);       /* iteration 6: DMA row of the Gantt chart */
+        trace_dma(true, channel);       /* DMA row of the Gantt chart */
     }
     dma->SERQ = DMA_SERQ_SERQ(channel);
 
@@ -356,8 +356,7 @@ uint32_t DMA_get_last_error(void)
  ******************************************************************************/
 
 /**
- * @brief Alignment checks: the address must be aligned to the transfer size
- *        and, with modulo n, to the 2^n byte circular buffer.
+ * @brief Alignment checks (transfer size and circular buffer)
  */
 static bool address_ok(volatile const void *address, uint8_t transfer_size, uint8_t modulo)
 {
@@ -376,8 +375,7 @@ static bool address_ok(volatile const void *address, uint8_t transfer_size, uint
 }
 
 /**
- * @brief SLAST / DLAST_SGA: bring the addresses back to the start of the
- *        buffers at the end of the major loop (0 with a circular buffer).
+ * @brief SLAST / DLAST: back to the start of the buffers after the major loop
  */
 static bool last_adjustments(const dma_channel_t *c, uint16_t major_count,
                              int32_t *slast, int32_t *dlast)
@@ -398,8 +396,7 @@ static bool last_adjustments(const dma_channel_t *c, uint16_t major_count,
 }
 
 /**
- * @brief true if the channel accepts requests or is moving data right now.
- *        Its TCD must not be rewritten in that case.
+ * @brief True if the channel accepts requests or is moving data right now
  */
 static bool channel_running(uint8_t channel)
 {
@@ -408,7 +405,7 @@ static bool channel_running(uint8_t channel)
 }
 
 /**
- * @brief Common body of the channel interrupts.
+ * @brief Common body of the channel interrupts
  */
 static void channel_irq(uint8_t channel)
 {
@@ -434,8 +431,7 @@ static void channel_service(uint8_t channel)
 
     if(c->half_irq)
     {
-        /* INTHALF fires when CITER reaches BITER/2; after the major loop CITER
-         * is reloaded with BITER. Both events share the INT flag. */
+        /* INTHALF at CITER = BITER/2; both events share the INT flag */
         uint16_t citer = (uint16_t)(dma->TCD[channel].CITER_ELINKNO & DMA_CITER_ELINKNO_CITER_MASK);
         uint16_t biter = (uint16_t)(dma->TCD[channel].BITER_ELINKNO & DMA_BITER_ELINKNO_BITER_MASK);
 
@@ -479,8 +475,7 @@ void DMA14_IRQHandler(void) { channel_irq(14U); }
 void DMA15_IRQHandler(void) { channel_irq(15U); }
 
 /**
- * @brief Shared error interrupt: stops every channel with an error and
- *        reports it (kernel-aware: the callbacks may post).
+ * @brief Shared error interrupt: stops the faulty channels (kernel-aware)
  */
 void DMA_Error_IRQHandler(void)
 {

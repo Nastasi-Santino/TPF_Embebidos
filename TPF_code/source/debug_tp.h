@@ -1,26 +1,6 @@
 /***************************************************************************//**
   @file     debug_tp.h
   @brief    Test points and CPU usage measurement
-  @details  Scope test points (pins in board.h):
-              - TP_ISR: high while any instrumented ISR is running.
-              - TP_CPU: high while the CPU is busy, i.e. an ISR is running OR
-                the running task is not the OS idle task. Its duty cycle on
-                the scope is the CPU usage.
-              - TP_APP / TP_VIS (or any task registered with
-                debug_tp_register_task()): high while that task is the
-                running task. An ISR that preempts the task does not lower it
-                (look at TP_ISR for that).
-              - TP_DMA: high while a DMA transfer marked with debug_tp is in
-                progress (driven by the DMA driver).
-              - TP8..TP10 (spares): outputs at low level, free for debugging
-                with debug_tp_set()/debug_tp_clear().
-            TP_CPU and the task test points are driven by the uC/OS-III task
-            switch hook (OS_AppTaskSwHookPtr, installed by trace.c since
-            iteration 6), which runs inside PendSV on every context switch.
-            Iteration 6: with WFI in the idle task the OS statistic task can
-            no longer measure the CPU usage (it counts idle loops, and now
-            the idle task sleeps); the "CPu" screen shows the load measured
-            with time stamps (power.c / trace.c). TP_CPU stays valid.
  ******************************************************************************/
 
 #ifndef DEBUG_TP_H_
@@ -40,12 +20,12 @@
  * CONSTANT AND MACRO DEFINITIONS USING #DEFINE
  ******************************************************************************/
 
-/** 1: test points active. 0: the inline functions are empty (zero overhead). */
+/* 1: test points active */
 #ifndef DEBUG_TP_ENABLE
 #define DEBUG_TP_ENABLE     1
 #endif
 
-/** Maximum number of tasks with their own test point */
+/* Maximum number of tasks with their own test point */
 #define DEBUG_TP_MAX_TASKS  4U
 
 /* Direct register access: one store, no function call, no table lookup */
@@ -65,33 +45,30 @@ extern volatile bool     debug_tp_task_busy;   /**< Running task is not the idle
  ******************************************************************************/
 
 /**
- * @brief Configures the test point pins and installs the OS task switch hook.
- * @note  Call once from the start task, after OSInit().
+ * @brief Configures the test point pins and installs the OS task switch hook
  */
 void debug_tp_INIT(void);
 
 /**
- * @brief Gives a task its own test point (high while the task runs).
- * @note  Call before the task is created (the TCB only has to exist).
- * @return false if the table is full or the arguments are invalid.
+ * @brief Gives a task its own test point (high while the task runs)
+ * @return False if the table is full or the arguments are invalid
  */
 bool debug_tp_register_task(const OS_TCB *tcb, pin_t pin);
 
 /**
- * @brief Updates TP_CPU and the task test points on a context switch.
- * @param next Task about to run (OSTCBHighRdyPtr).
- * @note  Called by the task switch hook of trace.c (inside PendSV).
+ * @brief Updates TP_CPU and the task test points on a context switch
+ * @param next Task about to run (OSTCBHighRdyPtr)
  */
 void debug_tp_task_switch(const OS_TCB *next);
 
 /**
- * @brief CPU usage measured by the uC/OS-III statistic task.
- * @return Usage in hundredths of a percent (0..10000).
+ * @brief CPU usage measured by the uC/OS-III statistic task
+ * @return Usage in hundredths of a percent (0..10000)
  */
 uint16_t debug_tp_cpu_usage(void);
 
 /**
- * @brief Peak CPU usage measured by the statistic task (0..10000).
+ * @brief Peak CPU usage measured by the statistic task (0..10000)
  */
 uint16_t debug_tp_cpu_usage_max(void);
 
@@ -100,9 +77,7 @@ uint16_t debug_tp_cpu_usage_max(void);
  ******************************************************************************/
 
 /**
- * @brief Marks the start of an ISR (see isr_os.h). Nesting safe: a higher
- *        priority ISR that preempts this read-modify-write restores the
- *        counter before returning.
+ * @brief Marks the start of an ISR (see isr_os.h)
  */
 static inline void debug_tp_isr_enter(void)
 {
@@ -114,7 +89,7 @@ static inline void debug_tp_isr_enter(void)
 }
 
 /**
- * @brief Marks the end of an ISR.
+ * @brief Marks the end of an ISR
  */
 static inline void debug_tp_isr_exit(void)
 {
@@ -131,7 +106,7 @@ static inline void debug_tp_isr_exit(void)
 }
 
 /**
- * @brief TP_DMA high: a marked DMA transfer started (called by the DMA driver).
+ * @brief TP_DMA high: a marked DMA transfer started (called by the DMA driver)
  */
 static inline void debug_tp_dma_begin(void)
 {
@@ -141,7 +116,7 @@ static inline void debug_tp_dma_begin(void)
 }
 
 /**
- * @brief TP_DMA low: the marked DMA transfer ended (called by the DMA driver).
+ * @brief TP_DMA low: the marked DMA transfer ended (called by the DMA driver)
  */
 static inline void debug_tp_dma_end(void)
 {
@@ -151,7 +126,7 @@ static inline void debug_tp_dma_end(void)
 }
 
 /**
- * @brief Free use of a test point (spares). Single store: ISR safe.
+ * @brief Free use of a test point (spares)
  */
 static inline void debug_tp_set(pin_t pin)
 {

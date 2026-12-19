@@ -1,26 +1,6 @@
 /***************************************************************************//**
   @file     vis.c
   @brief    Visualization thread
-  @details  The thread sleeps on its queue with a timeout equal to the next
-            deadline (feedback step, self-test step, animation frame or
-            periodic refresh), so it never polls: it wakes up for an event
-            or for a deadline.
-
-            The whole frame is drawn from the thread state every time
-            (render()): occupancy bars, system columns, animations. An
-            animation is not a list of frames but a function of the time
-            elapsed since it started (draw_floor()), so a late frame never
-            makes it slower or out of step: it just shows the right moment.
-            The next frame is due exactly when the picture of an animated
-            floor changes (floor_deadline()): a person falling one row per
-            40 ms costs one frame per row, not a fixed frame rate. A full
-            floor breathes at VIS_PULSE_FRAME_MS; otherwise frames are sent
-            on changes and every VIS_REFRESH_MS.
-
-            Iteration 5: exit animation (ANIM_LEAVE), bars filled from the
-            bottom (ANIM_FILL: occupancy restored from flash, shown when the
-            self-test ends), brightness chosen by the administrator, and the
-            hotplug detection with the optional feedback wire (VIS_HOTPLUG).
  ******************************************************************************/
 
 /*******************************************************************************
@@ -48,7 +28,7 @@
 #define MSG_ARG(msg)        ((uint8_t)(((uintptr_t)(msg) >> 8) & 0xFFU))
 
 #define VIS_REFRESH_MS      250U    /**< Resend period without changes (hotplug recovery) */
-#define VIS_REST_REFRESH_MS 1000U   /**< Iteration 6: the same in rest mode (fewer wake-ups) */
+#define VIS_REST_REFRESH_MS 1000U   /**< The same in rest mode (fewer wake-ups) */
 #define VIS_PULSE_FRAME_MS  40U     /**< Frame period while only full floors breathe (25/s) */
 #define VIS_SELFTEST        1       /**< 1: matrix self-test at boot (~3.8 s) */
 #define VIS_FULL_PULSE      1       /**< 1: full floors breathe (50 % .. 100 %) */
@@ -74,7 +54,7 @@ _Static_assert(VIS_FLOOR_CAPACITY * ROWS_PER_PERSON == MATRIX_ROWS, "matrix rows
 /* Occupancy animations (ms) */
 #define DROP_STEP_MS        40U     /**< The new person falls one row per step */
 #define FLASH_MS            100U    /**< White flash when it lands */
-#define BLINK_MS            150U    /**< A floor that becomes full blinks... */
+#define BLINK_MS            150U    /**< A floor that becomes full blinks */
 #define FULL_BLINKS         3U      /**< ...this many times */
 #define DENIED_BLINK_MS     100U    /**< Access refused (floor full): red blinks */
 #define DENIED_BLINKS       4U
@@ -98,21 +78,21 @@ _Static_assert(VIS_FLOOR_CAPACITY * ROWS_PER_PERSON == MATRIX_ROWS, "matrix rows
  * ENUMERATIONS AND STRUCTURES AND TYPEDEFS
  ******************************************************************************/
 
-/** One step of a feedback animation (RGB LED + columns 7-8) */
+/* One step of a feedback animation (RGB LED + columns 7-8) */
 typedef struct
 {
     led_color_t color;
     uint16_t    ms;
 } vis_step_t;
 
-/** A feedback animation */
+/* A feedback animation */
 typedef struct
 {
     const vis_step_t *steps;
     uint8_t           count;
 } vis_pattern_t;
 
-/** Animation of one floor */
+/* Animation of one floor */
 typedef enum
 {
     ANIM_NONE = 0,
@@ -123,7 +103,7 @@ typedef enum
     ANIM_FILL               /**< More persons at once (restored from flash): rows light up from the bottom */
 } anim_t;
 
-/** What Vis shows for one floor */
+/* What Vis shows for one floor */
 typedef struct
 {
     uint8_t count;          /**< Persons, as sent by the application thread */
@@ -202,19 +182,19 @@ static const vis_pattern_t pattern_full     = PATTERN(steps_full);
 static const vis_pattern_t pattern_unplugged = PATTERN(steps_unplugged);
 #endif
 
-/** Brightness level -> ws2812 brightness (about x1.6 per level) */
+/* Brightness level -> ws2812 brightness (about x1.6 per level) */
 static const uint8_t brightness_table[VIS_BRIGHTNESS_MAX + 1U] = { 0, 4, 8, 14, 24, 40, 64, 100, 160 };
 
-/** Floor colors (TPF 3.1.a): cool colors, so they never look like a level */
+/* Floor colors (TPF 3.1.a): cool colors, so they never look like a level */
 static const rgb_t floor_color[VIS_FLOORS] = {
-    { 0,   220, 255 },      /* floor 1: cyan   */
-    { 0,   40,  255 },      /* floor 2: blue   */
-    { 200, 0,   255 },      /* floor 3: violet */
+    { 0,   220, 255 },      /* Floor 1: cyan */
+    { 0,   40,  255 },      /* Floor 2: blue */
+    { 200, 0,   255 },      /* Floor 3: violet */
 };
 
-/** Occupancy level colors (TPF 3.1.b): 1, 2, 3, 4 persons (with gamma 2.2) */
+/* Occupancy level colors (TPF 3.1.b): 1, 2, 3, 4 persons (with gamma 2.2) */
 static const rgb_t level_color[VIS_FLOOR_CAPACITY] = {
-    { 0,   255, 0 },        /* 1: green  */
+    { 0,   255, 0 },        /* 1: green */
     { 255, 210, 0 },        /* 2: yellow */
     { 255, 110, 0 },        /* 3: orange */
     { 255, 0,   0 },        /* 4: red (full) */
@@ -231,7 +211,7 @@ static uint8_t              step;                   /**< Current step of the fee
 static OS_TICK              step_end;               /**< OS time at which the step ends */
 static floor_view_t         floors[VIS_FLOORS];
 static vis_colors_t         color_mode = VIS_COLORS_DEFAULT;
-static bool                 resting;                /**< Iteration 6: rest mode */
+static bool                 resting;                /**< Rest mode */
 static uint8_t              brightness = VIS_BRIGHTNESS_DEFAULT;    /**< Level (index of brightness_table) */
 #if VIS_HOTPLUG
 static ws2812_presence_t    presence = WS2812_PRESENCE_UNKNOWN;    /**< As last seen by this thread */
@@ -309,7 +289,7 @@ void Vis_Task(void *p_arg)
         OS_TICK     timeout;
         void       *msg;
 
-        sup_checkin(SUP_VIS);           /* iteration 6: alive (the loop runs at least every 250 ms) */
+        sup_checkin(SUP_VIS);           /* Alive (the loop runs at least every 250 ms) */
 
         /* 1. Deadlines that already passed (and the matrix plugged/unplugged) */
 #if VIS_HOTPLUG
@@ -368,16 +348,11 @@ void Vis_Task(void *p_arg)
         msg = OSQPend(&visQ, timeout, OS_OPT_PEND_BLOCKING, &size, (CPU_TS *)0, &err);
         if(err == OS_ERR_TIMEOUT)
         {
-            /* Iteration 6: the time-out made this task ready, but a higher
-             * priority task (App, busy with PBKDF2 for a few ms) may have
-             * posted events before Vis got the CPU. Take them now, or the
-             * periodic refresh would send one stale frame first. */
+            /* Events posted by App before Vis got the CPU: take them now */
             msg = OSQPend(&visQ, 0u, OS_OPT_PEND_NON_BLOCKING, &size, (CPU_TS *)0, &err);
         }
 
-        /* The event, and every other one already queued (the application
-         * posts in bursts: access granted + occupancy, or the 3 floors of a
-         * reset), so the next frame shows all of them at once */
+        /* Drain the queue so one frame shows the whole burst */
         while(err == OS_ERR_NONE)
         {
             handle_event(MSG_EVENT(msg), MSG_ARG(msg));
@@ -402,7 +377,7 @@ static void handle_event(vis_event_t event, uint8_t arg)
 #if VIS_SELFTEST
     if(selftest && !keeps_selftest(event, arg))
     {
-        end_selftest();         /* the user is using the system: show its state */
+        end_selftest();         /* The user is using the system: show its state */
     }
 #endif
 
@@ -439,7 +414,7 @@ static void handle_event(vis_event_t event, uint8_t arg)
             }
             if(arg != brightness)
             {
-                brightness = arg;   /* the same level (e.g. the one restored at start-up): nothing to redraw */
+                brightness = arg;   /* The same level (e.g. the one restored at start-up): nothing to redraw */
                 if(!resting)
                 {
                     matrix_set_brightness(brightness_table[brightness]);
@@ -449,7 +424,7 @@ static void handle_event(vis_event_t event, uint8_t arg)
             break;
 
         case VIS_EV_REST:
-            /* Iteration 6: the occupancy stays visible, at the lowest level */
+            /* The occupancy stays visible, at the lowest level */
             resting = (arg != 0U);
             matrix_set_brightness(brightness_table[resting ? VIS_BRIGHTNESS_MIN : brightness]);
             if(resting)
@@ -462,7 +437,7 @@ static void handle_event(vis_event_t event, uint8_t arg)
             break;
 
         case VIS_EV_FAULT:
-            fault_block_forever();      /* never returns: the monitor will notice */
+            fault_block_forever();      /* Never returns: the monitor will notice */
             break;
 
         case VIS_EV_OCCUPANCY:
@@ -488,7 +463,7 @@ static void handle_event(vis_event_t event, uint8_t arg)
 }
 
 /**
- * @brief Same color on the RGB LED and on the system columns of the matrix.
+ * @brief Same color on the RGB LED and on the system columns of the matrix
  */
 static void set_feedback(led_color_t color)
 {
@@ -524,14 +499,7 @@ static void advance_pattern(void)
 }
 
 /**
- * @brief New occupancy of a floor (absolute count from the application)
- *        and its cause:
- *          entry, one more person:   the person falls to its place;
- *          exit, one person less:    the top person rises out of the matrix;
- *          anything else (reset, restored from flash): the bar drains from
- *          the top or fills from the bottom to the new count.
- *        During the self-test the count is only stored: the bars fill when
- *        it ends (start-up with the occupancy restored from flash).
+ * @brief New occupancy of a floor and its cause (entry, exit, reset or restore)
  */
 static void set_occupancy(uint8_t floor, uint8_t count, uint8_t how)
 {
@@ -584,7 +552,7 @@ static void set_occupancy(uint8_t floor, uint8_t count, uint8_t how)
 }
 
 /**
- * @brief Somebody of this floor could not enter (full): the bar blinks red.
+ * @brief Somebody of this floor could not enter (full): the bar blinks red
  */
 static void refuse(uint8_t floor)
 {
@@ -601,8 +569,7 @@ static void refuse(uint8_t floor)
 }
 
 /**
- * @brief When the next frame is due: the next change of an animated floor,
- *        the next breathing frame of a full floor, or the refresh.
+ * @brief Time of the next frame (animation step, breathing or refresh)
  */
 static OS_TICK next_frame(OS_TICK now)
 {
@@ -612,14 +579,14 @@ static OS_TICK next_frame(OS_TICK now)
 #if VIS_HOTPLUG
     if(presence == WS2812_PRESENCE_ABSENT)
     {
-        next = last_frame + MS_TO_TICKS(VIS_PROBE_MS);     /* probe more often */
+        next = last_frame + MS_TO_TICKS(VIS_PROBE_MS);     /* Probe more often */
     }
 #endif
 
 #if VIS_SELFTEST
     if(selftest)
     {
-        return next;                            /* the self-test has its own deadlines */
+        return next;                            /* The self-test has its own deadlines */
     }
 #endif
 
@@ -655,15 +622,11 @@ static OS_TICK next_frame(OS_TICK now)
 }
 
 /**
- * @brief OS time of the first change of the picture of an animated floor
- *        after the last frame (the steps of draw_floor(); the last one is
- *        the end of the animation). Measured from the last frame, not from
- *        now: once that moment arrives the deadline stays in the past until
- *        the frame is drawn.
+ * @brief Time of the next change of an animated floor
  */
 static OS_TICK floor_deadline(const floor_view_t *v)
 {
-    int32_t  drawn = (int32_t)(last_frame - v->t0);         /* animation time of the last frame */
+    int32_t  drawn = (int32_t)(last_frame - v->t0);         /* Animation time of the last frame */
     uint32_t e     = (drawn > 0) ? TICKS_TO_MS((OS_TICK)drawn) : 0U;
     uint32_t next;
 
@@ -675,10 +638,10 @@ static OS_TICK floor_deadline(const floor_view_t *v)
 
             if(e < fall)
             {
-                next = ((e / DROP_STEP_MS) + 1U) * DROP_STEP_MS;                 /* one row down */
+                next = ((e / DROP_STEP_MS) + 1U) * DROP_STEP_MS;                 /* One row down */
             } else if(e < (fall + FLASH_MS))
             {
-                next = fall + FLASH_MS;                                         /* end of the flash */
+                next = fall + FLASH_MS;                                         /* End of the flash */
             } else
             {
                 next = fall + FLASH_MS + ((((e - fall - FLASH_MS) / BLINK_MS) + 1U) * BLINK_MS);
@@ -689,10 +652,10 @@ static OS_TICK floor_deadline(const floor_view_t *v)
         case ANIM_LEAVE:
             if(e < FLASH_MS)
             {
-                next = FLASH_MS;                                                /* end of the flash */
+                next = FLASH_MS;                                                /* End of the flash */
             } else
             {
-                next = FLASH_MS + ((((e - FLASH_MS) / DROP_STEP_MS) + 1U) * DROP_STEP_MS);  /* one row up */
+                next = FLASH_MS + ((((e - FLASH_MS) / DROP_STEP_MS) + 1U) * DROP_STEP_MS);  /* One row up */
             }
             break;
 
@@ -717,20 +680,18 @@ static OS_TICK floor_deadline(const floor_view_t *v)
 }
 
 /**
- * @brief Duration of the fall of the new person (0 for the fourth one: it
- *        appears at its place, the top rows).
+ * @brief Duration of the fall of the new person (0 for the fourth one)
  */
 static uint32_t fall_ms(const floor_view_t *v)
 {
-    uint32_t k    = (uint32_t)v->count - 1U;                              /* new block */
+    uint32_t k    = (uint32_t)v->count - 1U;                              /* New block */
     uint32_t rows = (MATRIX_ROWS - ROWS_PER_PERSON) - (ROWS_PER_PERSON * k);
 
     return rows * DROP_STEP_MS;
 }
 
 /**
- * @brief Bottom row of the person who leaves (the top block of the bar it
- *        had: rows 1-2 for the first person ... 7-8 for the fourth).
+ * @brief Bottom row of the person who leaves
  */
 static uint32_t leave_bottom(const floor_view_t *v)
 {
@@ -738,7 +699,7 @@ static uint32_t leave_bottom(const floor_view_t *v)
 }
 
 /**
- * @brief Draws the whole frame from the thread state and sends it.
+ * @brief Draws the whole frame from the thread state and sends it
  */
 static void render(void)
 {
@@ -787,7 +748,7 @@ static void render(void)
 }
 
 /**
- * @brief Ends the animations whose time is over.
+ * @brief Ends the animations whose time is over
  */
 static void update_floors(OS_TICK now)
 {
@@ -809,7 +770,7 @@ static void update_floors(OS_TICK now)
 }
 
 /**
- * @brief Total duration of the animation of a floor.
+ * @brief Total duration of the animation of a floor
  */
 static uint32_t anim_length_ms(const floor_view_t *v)
 {
@@ -827,8 +788,7 @@ static uint32_t anim_length_ms(const floor_view_t *v)
         }
 
         case ANIM_LEAVE:
-            /* Flash, then one row up per step until its bottom row is the
-             * top row of the matrix (the next step it is gone) */
+            /* Flash, then one row up per step until it leaves the matrix */
             return FLASH_MS + (((MATRIX_ROWS - 1U) - leave_bottom(v)) * DROP_STEP_MS);
 
         case ANIM_DENIED:
@@ -846,7 +806,7 @@ static uint32_t anim_length_ms(const floor_view_t *v)
 }
 
 /**
- * @brief One floor at time `now` (its two columns).
+ * @brief One floor at time `now` (its two columns)
  */
 static void draw_floor(uint8_t f, OS_TICK now)
 {
@@ -857,15 +817,14 @@ static void draw_floor(uint8_t f, OS_TICK now)
     {
         case ANIM_ARRIVE:
         {
-            uint8_t  k    = (uint8_t)(v->count - 1U);                     /* new block */
-            uint32_t top  = MATRIX_ROWS - ROWS_PER_PERSON;                /* where it appears */
-            uint32_t dest = (uint32_t)ROWS_PER_PERSON * k;                /* where it lands */
+            uint8_t  k    = (uint8_t)(v->count - 1U);                     /* New block */
+            uint32_t top  = MATRIX_ROWS - ROWS_PER_PERSON;                /* Where it appears */
+            uint32_t dest = (uint32_t)ROWS_PER_PERSON * k;                /* Where it lands */
             uint32_t fall = fall_ms(v);
 
             if(e < fall)
             {
-                /* The persons already there, in the colors of the old level,
-                 * and the new one falling, in the colors of the new level */
+                /* People already there + the new one falling */
                 draw_blocks(f, k, k, 255U, MATRIX_ROWS);
                 draw_block_at(f, (uint8_t)(top - (e / DROP_STEP_MS)),
                               bar_color(f, v->count, 0U), bar_color(f, v->count, 1U));
@@ -894,8 +853,7 @@ static void draw_floor(uint8_t f, OS_TICK now)
                 draw_block_at(f, (uint8_t)bottom, RGB_WHITE, RGB_WHITE);
             } else
             {
-                /* The one who leaves, in the colors of the level it had,
-                 * one row up per step (draw_block_at() clips at the top) */
+                /* The one who leaves, one row up per step */
                 bottom += 1U + ((e - FLASH_MS) / DROP_STEP_MS);
                 if(bottom < MATRIX_ROWS)
                 {
@@ -948,8 +906,7 @@ static void draw_floor(uint8_t f, OS_TICK now)
 }
 
 /**
- * @brief The first `blocks` persons of floor f, colored for `level`
- *        persons, scaled by factor/255, only rows below `rows`.
+ * @brief Draws the first `blocks` persons of floor f
  */
 static void draw_blocks(uint8_t f, uint8_t blocks, uint8_t level, uint8_t factor, uint8_t rows)
 {
@@ -976,7 +933,7 @@ static void draw_blocks(uint8_t f, uint8_t blocks, uint8_t level, uint8_t factor
 }
 
 /**
- * @brief One person (2 rows x 2 columns) with its bottom row at bottom_row.
+ * @brief One person (2 rows x 2 columns) with its bottom row at bottom_row
  */
 static void draw_block_at(uint8_t f, uint8_t bottom_row, rgb_t left, rgb_t right)
 {
@@ -990,8 +947,7 @@ static void draw_block_at(uint8_t f, uint8_t bottom_row, rgb_t left, rgb_t right
 }
 
 /**
- * @brief Color of one column (side 0 left, 1 right) of a bar of floor f
- *        with `level` persons (1..4), according to the color mode.
+ * @brief Color of one column of a floor bar, according to the color mode
  */
 static rgb_t bar_color(uint8_t f, uint8_t level, uint8_t side)
 {
@@ -1007,16 +963,13 @@ static rgb_t bar_color(uint8_t f, uint8_t level, uint8_t side)
 
 /**
  * @brief Breathing of a full floor: triangle wave 255 -> PULSE_MIN -> 255
- *        with period PULSE_PERIOD_MS. `since` is the time at rest, so the
- *        breathing starts at full brightness right after the animation (no
- *        jump) and each floor breathes from its own moment.
  */
 static uint8_t pulse_factor(OS_TICK since)
 {
     uint32_t period = MS_TO_TICKS(PULSE_PERIOD_MS);
     uint32_t half   = period / 2U;
     uint32_t phase  = (uint32_t)since % period;
-    uint32_t tri    = (phase < half) ? (half - phase) : (phase - half);    /* half .. 0 .. half */
+    uint32_t tri    = (phase < half) ? (half - phase) : (phase - half);    /* Half .. 0 .. half */
 
     return (uint8_t)(PULSE_MIN + (((255U - PULSE_MIN) * tri) / half));
 }
@@ -1037,7 +990,7 @@ static rgb_t led_to_rgb(led_color_t color)
 }
 
 /**
- * @brief Ticks left until a deadline (0 if it already passed).
+ * @brief Ticks left until a deadline (0 if it already passed)
  */
 static OS_TICK ticks_until(OS_TICK deadline, OS_TICK now)
 {
@@ -1048,11 +1001,7 @@ static OS_TICK ticks_until(OS_TICK deadline, OS_TICK now)
 
 #if VIS_HOTPLUG
 /**
- * @brief Hotplug: the driver tells, at the end of every frame, whether the
- *        probe bits came out of the last LED (feedback wire). Checked
- *        VIS_PRESENCE_MS after each frame (the frame lasts 2.3 ms).
- *        Unplugged: magenta blinks on the RGB LED, probe every VIS_PROBE_MS.
- *        Plugged back: "ok" pattern and a full frame at once.
+ * @brief Hotplug: did the probe bits come out of the last LED?
  */
 static void check_presence(void)
 {
@@ -1101,8 +1050,7 @@ static void advance_selftest(void)
 }
 
 /**
- * @brief End of the self-test (finished, or cancelled by the user): the
- *        floors restored from flash meanwhile fill from the bottom.
+ * @brief End of the self-test: the restored floors fill from the bottom
  */
 static void end_selftest(void)
 {
@@ -1126,9 +1074,7 @@ static void end_selftest(void)
 }
 
 /**
- * @brief Events that do not cancel the self-test: the settings and the
- *        occupancy restored from flash, which the application sends at
- *        start-up. Anything a user does cancels it.
+ * @brief Events that do not cancel the self-test
  */
 static bool keeps_selftest(vis_event_t event, uint8_t arg)
 {
@@ -1154,14 +1100,7 @@ static uint16_t selftest_ms(uint8_t st)
 }
 
 /**
- * @brief Self-test, to check the module and its wiring (board.h, LEEME):
- *   1. Sweep in CHAIN order: the first LED (DIN) stays red and a white LED
- *      walks the chain: shows where the chain starts and how it runs.
- *   2. Axes in LOGICAL coordinates: origin (column 1, bottom row) white,
- *      bottom row red, left column blue, top-right corner green.
- *   3. The three floors filling up to 4 persons, drawn exactly like the
- *      occupancy (current color mode), gray in the system columns: every
- *      LED and every color (it also exercises the current limiter).
+ * @brief Self-test: chain sweep, logical axes and the three floors filling
  */
 static void draw_selftest(void)
 {

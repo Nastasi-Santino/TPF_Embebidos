@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     trace.c
-  @brief    Execution trace and CPU accounting (iteration 6)
+  @brief    Execution trace and CPU accounting
  ******************************************************************************/
 
 /*******************************************************************************
@@ -36,8 +36,6 @@ static uint8_t task_id(const OS_TCB *tcb);
 
 /*******************************************************************************
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
- * Written only with interrupts disabled (hooks, ISR prologue/epilogue with
- * PRIMASK set) and read by the task-level functions in critical sections.
  ******************************************************************************/
 
 /* Registered tasks */
@@ -140,7 +138,7 @@ OS_TCB *trace_task_tcb(uint8_t id)
     return (id < TRACE_MAX_TASKS) ? task_tcb[id] : (OS_TCB *)0;
 }
 
-/* ---- ISR hooks ---------------------------------------------------------------- */
+/* ---- ISR hooks ---- */
 
 void trace_isr_enter(void)
 {
@@ -274,7 +272,7 @@ void trace_card_trigger(void)
     __set_PRIMASK(primask);
 }
 
-/* ---- accounting ------------------------------------------------------------- */
+/* ---- accounting ---- */
 
 void trace_totals(trace_totals_t *out)
 {
@@ -322,7 +320,7 @@ void trace_isr_stat(uint8_t exc, trace_isr_stat_t *out)
     CPU_CRITICAL_EXIT();
 }
 
-/* ---- capture ------------------------------------------------------------------ */
+/* ---- capture ---- */
 
 bool trace_start(uint32_t ms, uint32_t flags)
 {
@@ -354,7 +352,7 @@ bool trace_start(uint32_t ms, uint32_t flags)
         } else
         {
             cap_state = TRACE_RUNNING;
-            record(TR_TASK, cur_id, cur_id, now);   /* the task running now (the console) */
+            record(TR_TASK, cur_id, cur_id, now);   /* The task running now (the console) */
         }
         ok = true;
     }
@@ -412,7 +410,7 @@ uint32_t trace_flags(void)
  ******************************************************************************/
 
 /**
- * @brief Task id stored in the TCB (0 if the task was not registered).
+ * @brief Task id stored in the TCB (0 if the task was not registered)
  */
 static uint8_t task_id(const OS_TCB *tcb)
 {
@@ -425,7 +423,7 @@ static uint8_t task_id(const OS_TCB *tcb)
 }
 
 /**
- * @brief Adds an event to the capture (interrupts disabled by the caller).
+ * @brief Adds an event to the capture (interrupts disabled by the caller)
  */
 static void record(uint8_t type, uint8_t id, uint16_t arg, uint32_t now)
 {
@@ -438,8 +436,7 @@ static void record(uint8_t type, uint8_t id, uint16_t arg, uint32_t now)
 
     if((cap_flags & TRACE_F_LITE) != 0U)
     {
-        /* Lite: the 400 Hz display refresh and the 1 kHz tick fill the
-         * buffer without saying much about the application */
+        /* Lite: without display refresh and tick events */
         if((type == (uint8_t)TR_TICK) ||
            (((type == (uint8_t)TR_ISR_IN) || (type == (uint8_t)TR_ISR_OUT)) && (id == EXC_PIT0)))
         {
@@ -462,8 +459,7 @@ static void record(uint8_t type, uint8_t id, uint16_t arg, uint32_t now)
 }
 
 /**
- * @brief uC/OS-III task switch hook (inside PendSV, interrupts disabled).
- *        OSTCBCurPtr leaves the CPU, OSTCBHighRdyPtr gets it.
+ * @brief uC/OS-III task switch hook (inside PendSV, interrupts disabled)
  */
 static void task_switch_hook(void)
 {
@@ -496,7 +492,7 @@ static void task_switch_hook(void)
 }
 
 /**
- * @brief OS tick hook (inside the SysTick ISR, called by OSTimeTick()).
+ * @brief OS tick hook (inside the SysTick ISR, called by OSTimeTick())
  */
 static void tick_hook(void)
 {

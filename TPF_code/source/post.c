@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     post.c
-  @brief    Power-on self-test (iteration 6)
+  @brief    Power-on self-test
  ******************************************************************************/
 
 /*******************************************************************************
@@ -41,10 +41,7 @@
  ******************************************************************************/
 
 /**
- * @brief Written into the image by tools/seal_image.py after linking.
- *        CRC-32 of the flash from address 0 up to `length`, without these
- *        16 bytes. volatile: the compiler must read the flash, not fold the
- *        initial values.
+ * @brief Written into the image by tools/seal_image.py after linking
  */
 typedef struct
 {
@@ -71,9 +68,7 @@ const volatile image_seal_t image_seal = { { SEAL_MAGIC0, SEAL_MAGIC1 }, SEAL_UN
 
 static post_result_t res;
 
-/* The image starts at address 0. Not a constant: for the compiler a pointer
- * equal to NULL is "never dereferenced" (it may replace the access by a trap
- * at -O2); for the Cortex-M4, address 0 is the vector table. */
+/* The image starts at address 0 */
 static volatile uint32_t image_start = 0U;
 
 /* First failing cell of the RAM test */
@@ -115,7 +110,7 @@ void post_run(void)
     res.pbkdf2    = pin_hash_selftest();
     if(res.sha_sw && res.pbkdf2)
     {
-        res.crypto = res.sha_mmcau ? POST_PASS : POST_WARN;     /* works, without the accelerator */
+        res.crypto = res.sha_mmcau ? POST_PASS : POST_WARN;     /* Works, without the accelerator */
     } else
     {
         res.crypto = POST_FAIL;
@@ -130,7 +125,7 @@ void post_run(void)
     {
         while(1)
         {
-            /* safe state: nothing runs, the latch stays closed */
+            /* Safe state: nothing runs, the latch stays closed */
         }
     }
 #endif
@@ -164,10 +159,7 @@ const char *post_first_failure(void)
  ******************************************************************************/
 
 /**
- * @brief Whole SRAM, 64 bytes at a time. The block is copied to the stack,
- *        tested and restored with interrupts disabled, so the program (its
- *        variables, the black box) does not notice. The stack in use is
- *        skipped: the copy and the loop variables live there.
+ * @brief Whole SRAM, 64 bytes at a time
  */
 static void test_ram(void)
 {
@@ -205,7 +197,7 @@ static void test_ram(void)
 }
 
 /**
- * @brief Expected value check of the March test.
+ * @brief Expected value check of the March test
  */
 static bool check(volatile uint32_t *cell, uint32_t expected)
 {
@@ -222,9 +214,7 @@ static bool check(volatile uint32_t *cell, uint32_t expected)
 }
 
 /**
- * @brief March C- with two backgrounds (all zeros and 0x55555555, which also
- *        exercises neighbouring bits of the same word):
- *          up(w0) up(r0,w1) up(r1,w0) down(r0,w1) down(r1,w0) up(r0)
+ * @brief March C- with two backgrounds (0x00000000 and 0x55555555)
  */
 static bool march_block(volatile uint32_t *p)
 {
@@ -282,7 +272,7 @@ static bool march_block(volatile uint32_t *p)
 }
 
 /**
- * @brief CRC-32 of the image, without the seal itself.
+ * @brief CRC-32 of the image, without the seal itself
  */
 static void test_flash(void)
 {
@@ -328,7 +318,7 @@ static void test_flash(void)
 }
 
 /**
- * @brief Waits for the LPTMR compare flag; false on time-out.
+ * @brief Waits for the LPTMR compare flag; false on time-out
  */
 static bool wait_tcf(void)
 {
@@ -346,9 +336,7 @@ static bool wait_tcf(void)
 }
 
 /**
- * @brief Core cycles in CLOCK_LPO_PERIODS periods of the LPO. The first
- *        compare synchronizes with an LPO edge; the second one closes an
- *        exact number of periods.
+ * @brief Core cycles in CLOCK_LPO_PERIODS periods of the LPO
  */
 static void test_clock(void)
 {
@@ -359,14 +347,14 @@ static void test_clock(void)
 
     SIM->SCGC5 |= SIM_SCGC5_LPTMR_MASK;
 
-    LPTMR0->CSR = 0U;                                           /* off, time counter mode */
+    LPTMR0->CSR = 0U;                                           /* Off, time counter mode */
     LPTMR0->PSR = LPTMR_PSR_PCS(1U) | LPTMR_PSR_PBYP_MASK;      /* LPO 1 kHz, no prescaler */
     LPTMR0->CMR = CLOCK_LPO_PERIODS - 1U;
     LPTMR0->CSR = LPTMR_CSR_TEN_MASK;
 
     if(!wait_tcf())
     {
-        res.clock = POST_FAIL;                                  /* the LPO does not run */
+        res.clock = POST_FAIL;                                  /* The LPO does not run */
         LPTMR0->CSR = 0U;
         return;
     }
@@ -382,7 +370,7 @@ static void test_clock(void)
     LPTMR0->CSR = 0U;
 
     cycles = c1 - c0;
-    res.core_khz = cycles / CLOCK_LPO_PERIODS;                  /* cycles per LPO period = kHz */
+    res.core_khz = cycles / CLOCK_LPO_PERIODS;                  /* Cycles per LPO period = kHz */
     res.lpo_mhz  = (uint32_t)(((uint64_t)SystemCoreClock * CLOCK_LPO_PERIODS * 1000U) / (cycles ? cycles : 1U));
 
     uint32_t permille = (uint32_t)(((uint64_t)cycles * 1000U) / nominal);

@@ -35,8 +35,7 @@ static void post_event(encoder_event_t ev);
 
 static OS_Q encoderQ;                   /**< Driver -> application events */
 
-/* Shared only by ISRs of the SAME NVIC priority (PORTB, PORTC, PIT1):
- * they never preempt each other, so no critical section is needed. */
+/* Only used by ISRs with the same NVIC priority: no critical section needed */
 static uint8_t a_window;                /**< ms left in the A validation window (0 = idle) */
 static uint8_t b_window;                /**< ms left in the B validation window (0 = idle) */
 static uint8_t sw_window;               /**< ms the button level must stay stable (0 = idle) */
@@ -73,7 +72,7 @@ bool encoder_INIT(void)
         .irq_prio  = IRQ_PRIO_INPUT,
         .os_aware  = true               /* it posts to encoderQ */
     };
-    if(!pitInit(PIT_CH_INPUT, &cfg))    /* left stopped until an edge arrives */
+    if(!pitInit(PIT_CH_INPUT, &cfg))    /* Left stopped until an edge arrives */
     {
         return false;
     }
@@ -119,8 +118,7 @@ uint32_t encoder_LostEvents(void)
  ******************************************************************************/
 
 /**
- * @brief Falling edge on A: opens the validation window (later edges of the
- *        same bounce burst are ignored, as in TP1).
+ * @brief Falling edge on A: opens the validation window
  */
 static void A_IRQHandler(void)
 {
@@ -132,7 +130,7 @@ static void A_IRQHandler(void)
 }
 
 /**
- * @brief Falling edge on B: opens the validation window.
+ * @brief Falling edge on B: opens the validation window
  */
 static void B_IRQHandler(void)
 {
@@ -144,8 +142,7 @@ static void B_IRQHandler(void)
 }
 
 /**
- * @brief Any edge on the switch restarts the debounce window: the level is
- *        accepted once it has been stable for BUTTON_DEBOUNCE_MS.
+ * @brief Edge on the switch: restarts the debounce window
  */
 static void SW_IRQHandler(void)
 {
@@ -154,10 +151,7 @@ static void SW_IRQHandler(void)
 }
 
 /**
- * @brief 1 ms tick (PIT1), only while a window is open.
- * @details Direction rule of TP1: if A is validated low while B is already
- *          validated low, the rotation is clockwise; if B is validated last,
- *          it is counter-clockwise.
+ * @brief 1 ms tick (PIT1), only while a window is open
  */
 static void sampler_ISR(void)
 {
@@ -225,7 +219,7 @@ static void sampler_start(void)
 }
 
 /**
- * @brief Posts an event from interrupt context. Never blocks.
+ * @brief Posts an event from interrupt context
  */
 static void post_event(encoder_event_t ev)
 {

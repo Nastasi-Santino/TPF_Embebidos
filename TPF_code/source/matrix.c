@@ -35,7 +35,7 @@ _Static_assert(WS2812_LED_COUNT <= 255U, "LED index must fit in uint8_t");
  * STATIC VARIABLES AND CONST VARIABLES WITH FILE LEVEL SCOPE
  ******************************************************************************/
 
-/** Frame buffer, already in chain order (no mapping when sending) */
+/* Frame buffer, already in chain order (no mapping when sending) */
 static rgb_t leds[WS2812_LED_COUNT];
 
 /*******************************************************************************
@@ -45,7 +45,7 @@ static rgb_t leds[WS2812_LED_COUNT];
 bool matrix_init(void)
 {
     matrix_clear();
-    return ws2812_init();       /* also turns the LEDs off */
+    return ws2812_init();       /* Also turns the LEDs off */
 }
 
 void matrix_clear(void)
@@ -109,10 +109,7 @@ void matrix_set_led(uint8_t index, rgb_t color)
     }
 }
 
-/**
- * Logical (col, row) -> distance from the corner of the first LED ->
- * (line, position in the line) -> chain index.
- */
+/* (col, row) -> distance from the first LED corner -> chain index */
 uint8_t matrix_led_index(uint8_t col, uint8_t row)
 {
     uint32_t x = MATRIX_FIRST_LED_RIGHT ? (MATRIX_COLS - 1U - col) : col;

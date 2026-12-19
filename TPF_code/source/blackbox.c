@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     blackbox.c
-  @brief    Reset cause and "black box" (iteration 6)
+  @brief    Reset cause and "black box"
  ******************************************************************************/
 
 /*******************************************************************************
@@ -39,7 +39,7 @@
  * ENUMERATIONS AND STRUCTURES AND TYPEDEFS
  ******************************************************************************/
 
-/** Everything that must survive a reset */
+/* Everything that must survive a reset */
 typedef struct
 {
     uint32_t    magic;
@@ -86,8 +86,7 @@ static void reset_now(void) __attribute__((noreturn));
 static NOINIT noinit_t nv;
 static bb_info_t info;
 
-/* Bounds of the .noinit section, if the linker script defines them (the
- * MCUXpresso managed scripts and link6.ld do). Weak: 0 if they do not exist. */
+/* .noinit bounds from the linker script */
 extern char _noinit[] __attribute__((weak));
 extern char _end_noinit[] __attribute__((weak));
 
@@ -124,7 +123,7 @@ void bb_boot(void)
         nv.wdog_tested  = 1U;
         nv.wdog_test_ok = ((srs0 & RCM_SRS0_WDOG_MASK) != 0U) ? 1U : 0U;
         wdog_clear_reset_count();       /* RSTCNT counts only real time-outs from now on */
-        srs0 = nv.cold_srs0;            /* report the power-on reset, not the test */
+        srs0 = nv.cold_srs0;            /* Report the power-on reset, not the test */
         srs1 = nv.cold_srs1;
     } else if(power_on && BB_WDOG_TEST_AT_POR)
     {
@@ -150,7 +149,7 @@ void bb_boot(void)
         nv.wdog_test_ok = 0U;
     } else
     {
-        /* warm reset: nothing to test */
+        /* Warm reset: nothing to test */
     }
 
     /* ---- Explain this reset with what the previous boot left ---- */
@@ -191,8 +190,7 @@ void bb_boot(void)
     info.crumb = ((nv.crumb.magic == BB_RECORD_MAGIC) && (nv.crumb.boot + 1U == nv.boot)) ?
                  &nv.crumb : (const bb_record_t *)0;
 
-    /* Is the record area really outside .bss? (if not, it is zeroed on every
-     * reset and the black box always looks empty) */
+    /* The record area must be outside .bss (or it is cleared on every reset) */
     if((_noinit != (char *)0) && (_end_noinit != (char *)0))
     {
         uint32_t a = (uint32_t)&nv;
@@ -283,9 +281,6 @@ const char *bb_type_name(uint8_t type)
 
 /*******************************************************************************
  * FAULT HANDLERS
- * The naked part finds the stack the core used to save the frame (EXC_RETURN
- * bit 2: 0 = MSP, 1 = PSP) and jumps to C with: r0 = frame, r1 = EXC_RETURN,
- * r2 = record type.
  ******************************************************************************/
 
 __attribute__((naked)) void HardFault_Handler(void)
@@ -337,8 +332,7 @@ __attribute__((naked)) void UsageFault_Handler(void)
 }
 
 /**
- * @brief Watchdog breadcrumb: the reset comes ~256 bus clocks (~500 CPU
- *        cycles) after this interrupt, so the C part is short.
+ * @brief Watchdog breadcrumb: the reset comes ~256 bus clocks later, keep it short
  */
 __attribute__((naked)) void WDOG_EWM_IRQHandler(void)
 {
@@ -352,7 +346,7 @@ __attribute__((naked)) void WDOG_EWM_IRQHandler(void)
 }
 
 /**
- * @brief NMI (PTA4 = SW3 before the firmware makes it a GPIO): counted, ignored.
+ * @brief NMI (PTA4 = SW3 before the firmware makes it a GPIO): counted, ignored
  */
 void NMI_Handler(void)
 {
@@ -365,7 +359,7 @@ void bb_fault_c(uint32_t *frame, uint32_t exc_return, uint32_t type)
     uint32_t     cfsr = SCB->CFSR;
     uint32_t     sp   = (uint32_t)frame;
 
-    r->magic      = 0U;                 /* invalid while being written */
+    r->magic      = 0U;                 /* Invalid while being written */
     r->boot       = nv.boot;
     r->type       = (uint8_t)type;
     r->exc_return = exc_return;
@@ -380,8 +374,7 @@ void bb_fault_c(uint32_t *frame, uint32_t exc_return, uint32_t type)
 
     if(r->frame_ok)
     {
-        /* Size of the frame: 8 words, or 26 with the FPU registers (EXC_RETURN
-         * bit 4 = 0); xPSR bit 9: one more word of alignment */
+        /* Frame: 8 words, 26 with FPU; +1 word if xPSR bit 9 (alignment) */
         uint32_t above = sp + (((exc_return & 0x10U) != 0U) ? 32U : 104U);
 
         for(uint32_t i = 0; i < 8U; i++)
@@ -439,14 +432,12 @@ void bb_crumb_c(uint32_t *frame, uint32_t exc_return)
     current_task(r);
     r->magic = BB_RECORD_MAGIC;
 
-    /* The loop below never ends and nothing reads `nv` afterwards: without
-     * this barrier GCC -O2 removes the last stores as dead (it did: the
-     * record never got its magic). "memory" forces them, DSB completes them. */
+    /* Barrier: without it -O2 removes the last stores as dead */
     __asm volatile("dsb" ::: "memory");
 
     while(1)
     {
-        /* the watchdog resets the MCU in a few microseconds */
+        /* The watchdog resets the MCU in a few microseconds */
     }
 }
 
@@ -475,7 +466,7 @@ static void copy_name(char *dst, const char *src, uint32_t size)
 }
 
 /**
- * @brief Name, priority and trace id of the task that was running.
+ * @brief Name, priority and trace id of the task that was running
  */
 static void current_task(bb_record_t *r)
 {
@@ -503,6 +494,6 @@ static void reset_now(void)
     NVIC_SystemReset();     /* SYSRESETREQ: RCM_SRS1.SW at the next start-up */
     while(1)
     {
-        /* the reset takes a few cycles */
+        /* The reset takes a few cycles */
     }
 }

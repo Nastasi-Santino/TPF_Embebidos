@@ -55,10 +55,10 @@ static FTM_Type * const ftms[FTM_COUNT]   = FTM_BASE_PTRS;
 static const IRQn_Type ftm_IRQn[FTM_COUNT] = FTM_IRQS;
 static PORT_Type * const ports[]          = PORT_BASE_PTRS;
 
-/** Number of channels of each module */
+/* Number of channels of each module */
 static const uint8_t channel_count[FTM_COUNT] = { 8U, 2U, 2U, 8U };
 
-/** DMAMUX source of channel 0 of each module (MK64F12.h, dma_request_source_t) */
+/* DMAMUX source of channel 0 of each module (MK64F12.h, dma_request_source_t) */
 static const uint8_t dma_source_ch0[FTM_COUNT] = {
     (uint8_t)(kDmaRequestMux0FTM0Channel0 & 0xFFU),
     (uint8_t)(kDmaRequestMux0FTM1Channel0 & 0xFFU),
@@ -73,7 +73,7 @@ static ftm_state_t state[FTM_COUNT];
  ******************************************************************************/
 
 /* ======================================================================= */
-/* MODULE                                                                  */
+/* MODULE */
 /* ======================================================================= */
 
 bool FTM_init(const FTM_config_t *config)
@@ -113,26 +113,26 @@ bool FTM_init(const FTM_config_t *config)
 
     FTM_Type *ftm = ftms[cfg->ftm_num];
 
-    ftm->SC   = 0;                          /* counter stopped, no interrupts */
-    ftm->MODE = FTM_MODE_WPDIS_MASK;        /* write protection off (FTMEN is protected) */
+    ftm->SC   = 0;                          /* Counter stopped, no interrupts */
+    ftm->MODE = FTM_MODE_WPDIS_MASK;        /* Write protection off (FTMEN is protected) */
     if(cfg->update == FTM_UPDATE_SOFTWARE_SYNC)
     {
         ftm->MODE = FTM_MODE_WPDIS_MASK | FTM_MODE_FTMEN_MASK;
-        ftm->SYNC    = FTM_SYNC_CNTMAX_MASK;                                /* load at the counter maximum */
+        ftm->SYNC    = FTM_SYNC_CNTMAX_MASK;                                /* Load at the counter maximum */
         ftm->SYNCONF = FTM_SYNCONF_SYNCMODE_MASK | FTM_SYNCONF_SWWRBUF_MASK; /* SWSYNC loads MOD/CNTIN/CnV */
     }
 
     ftm->SC    = FTM_SC_PS(cfg->prescaler) | (cfg->count_mode == FTM_COUNT_UP_DOWN ? FTM_SC_CPWMS_MASK : 0U);
     ftm->CNTIN = 0;
-    ftm->MOD   = FTM_MOD_MOD(cfg->modulo);  /* counter stopped: loaded immediately */
-    ftm->CNT   = 0;                         /* any write loads CNTIN */
+    ftm->MOD   = FTM_MOD_MOD(cfg->modulo);  /* Counter stopped: loaded immediately */
+    ftm->CNT   = 0;                         /* Any write loads CNTIN */
 
     state[cfg->ftm_num].clock    = cfg->clock;
     state[cfg->ftm_num].update   = cfg->update;
     state[cfg->ftm_num].irq_prio = cfg->irq_prio;
     state[cfg->ftm_num].os_aware = cfg->os_aware;
 
-    NVIC_DisableIRQ(ftm_IRQn[cfg->ftm_num]);   /* enabled when a callback is set */
+    NVIC_DisableIRQ(ftm_IRQn[cfg->ftm_num]);   /* Enabled when a callback is set */
     NVIC_ClearPendingIRQ(ftm_IRQn[cfg->ftm_num]);
 
     return true;
@@ -147,8 +147,7 @@ bool FTM_enable(uint8_t ftm_num)
 
     FTM_Type *ftm = ftms[ftm_num];
 
-    /* SC is shared with the ISR (TOF). Writing back the TOF value that was
-     * read never clears it (TOF is cleared by writing 0 after reading 1). */
+    /* SC is shared with the ISR (TOF) */
     CPU_SR_ALLOC();
     CPU_CRITICAL_ENTER();
     uint32_t sc = ftm->SC;
@@ -183,13 +182,13 @@ bool FTM_reset_counter(uint8_t ftm_num)
         return false;
     }
 
-    ftms[ftm_num]->CNT = 0;                 /* any write loads CNTIN */
+    ftms[ftm_num]->CNT = 0;                 /* Any write loads CNTIN */
 
     return true;
 }
 
 /* ======================================================================= */
-/* CHANNELS                                                                */
+/* CHANNELS */
 /* ======================================================================= */
 
 bool FTM_configure_pwm(uint8_t ftm_num, uint8_t channel, FTM_pwm_polarity_t polarity,
@@ -211,7 +210,7 @@ bool FTM_configure_pwm(uint8_t ftm_num, uint8_t channel, FTM_pwm_polarity_t pola
     uint32_t modulo = ftm->MOD & FTM_MOD_MOD_MASK;
     bool center_aligned = (ftm->SC & FTM_SC_CPWMS_MASK) != 0U;
 
-    /* EPWM: CnV = MOD + 1 is 100 %. CPWM: CnV = MOD is 100 %. */
+    /* EPWM: CnV = MOD + 1 is 100 % */
     if(initial_ticks > (center_aligned ? modulo : modulo + 1U))
     {
         return false;
@@ -221,7 +220,7 @@ bool FTM_configure_pwm(uint8_t ftm_num, uint8_t channel, FTM_pwm_polarity_t pola
                     ((polarity == FTM_PWM_HIGH_TRUE) ? FTM_CnSC_ELSB_MASK : FTM_CnSC_ELSA_MASK);
 
     ftm->CONTROLS[channel].CnSC = cnsc;
-    ftm->CONTROLS[channel].CnV  = initial_ticks;    /* counter stopped: immediate */
+    ftm->CONTROLS[channel].CnV  = initial_ticks;    /* Counter stopped: immediate */
 
     if(state[ftm_num].update == FTM_UPDATE_SOFTWARE_SYNC)
     {
@@ -237,7 +236,7 @@ bool FTM_configure_pwm(uint8_t ftm_num, uint8_t channel, FTM_pwm_polarity_t pola
     {
         ftm->OUTINIT |= (1UL << channel);
     }
-    ftm->MODE |= FTM_MODE_INIT_MASK;                /* outputs <- OUTINIT */
+    ftm->MODE |= FTM_MODE_INIT_MASK;                /* Outputs <- OUTINIT */
 
     route_pin(pin, mux);
 
@@ -258,10 +257,7 @@ bool FTM_configure_compare(uint8_t ftm_num, uint8_t channel, uint16_t ticks)
         return false;
     }
 
-    /* Output compare, toggle on match (MSnB:MSnA = 01, ELSnB:ELSnA = 01).
-     * Only the internal event (CHF) is used: the pin mux is not touched, so
-     * the pin keeps whatever function it has (on the TPF PCB, FTM3_CH1 is
-     * PTD1 = card reader ENABLE, which stays a GPIO input). */
+    /* Output compare, toggle on match (MSnB:MSnA = 01, ELSnB:ELSnA = 01) */
     ftm->CONTROLS[channel].CnSC = FTM_CnSC_MSA_MASK | FTM_CnSC_ELSA_MASK;
     ftm->CONTROLS[channel].CnV  = ticks;
 
@@ -347,7 +343,7 @@ bool FTM_set_value(uint8_t ftm_num, uint8_t channel, uint16_t ticks)
     {
         CPU_SR_ALLOC();
         CPU_CRITICAL_ENTER();
-        ftm->SYNC |= FTM_SYNC_SWSYNC_MASK;   /* loaded at the next counter maximum */
+        ftm->SYNC |= FTM_SYNC_SWSYNC_MASK;   /* Loaded at the next counter maximum */
         CPU_CRITICAL_EXIT();
     }
 
@@ -386,8 +382,7 @@ bool FTM_enable_dma_request(uint8_t ftm_num, uint8_t channel, bool enable)
 
     FTM_Type *ftm = ftms[ftm_num];
 
-    /* CHIE = 1 and DMA = 1: the channel event requests a DMA transfer and no
-     * interrupt; the DMA clears CHF when the transfer is done. */
+    /* CHIE = 1, DMA = 1: the event requests a DMA transfer, no interrupt */
     CPU_SR_ALLOC();
     CPU_CRITICAL_ENTER();
     uint32_t cnsc = ftm->CONTROLS[channel].CnSC | FTM_CnSC_CHF_MASK;   /* 1: keeps CHF untouched */
@@ -425,7 +420,7 @@ volatile uint32_t *FTM_value_address(uint8_t ftm_num, uint8_t channel)
 }
 
 /* ======================================================================= */
-/* CALLBACKS                                                               */
+/* CALLBACKS */
 /* ======================================================================= */
 
 bool FTM_set_capture_callback(uint8_t ftm_num, uint8_t channel, FTM_capture_callback_t callback)
@@ -547,8 +542,7 @@ static void module_service(uint8_t ftm_num)
     FTM_Type *ftm = ftms[ftm_num];
     ftm_state_t *s = &state[ftm_num];
 
-    /* Only the channels with a capture callback (DMA-paced channels never
-     * interrupt and their CHF belongs to the DMA). */
+    /* Only channels with a capture callback (DMA channels never interrupt) */
     uint8_t mask = s->capture_mask;
 
     for(uint8_t ch = 0; mask != 0U; ch++, mask = (uint8_t)(mask >> 1))

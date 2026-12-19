@@ -1,23 +1,6 @@
 /***************************************************************************//**
   @file     demo.h
-  @brief    Demo mode: a scripted sequence of virtual users (iteration 6)
-  @details  SW2 (or the console command "demo") starts it; SW2 again, a real
-            card or the encoder stop it. It shows every feature without
-            needing the cards: entries, a wrong PIN, a floor that becomes
-            full, a refusal because the floor is full, an unknown card and an
-            exit, with the matrix animations and the scrolling texts.
-
-            Nothing is faked downstream: the application thread executes the
-            script through the SAME input handlers used by the encoder (one
-            rotation or press at a time) and the cards are virtual swipes
-            built as real Track 2 bit streams and decoded by the card driver
-            (card_reader_Inject()). The PINs are checked with PBKDF2 against
-            a demo database that only exists in RAM: the real users, the
-            occupancy and the flash are not touched, and everything is
-            restored when the demo ends.
-
-            This module only holds the script and expands its steps into
-            single inputs; App.c owns the state and executes them.
+  @brief    Demo mode: a scripted sequence of virtual users
  ******************************************************************************/
 
 #ifndef DEMO_H_
@@ -26,7 +9,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-/** One input of the script */
+/* One input of the script */
 typedef enum
 {
     DEMO_ACT_NONE = 0,
@@ -47,7 +30,7 @@ typedef struct
     uint32_t        delay_ms;   /**< Wait after this input before the next one */
 } demo_act_t;
 
-/** A user of the demo database */
+/* A user of the demo database */
 typedef struct
 {
     uint8_t     id[8];
@@ -57,18 +40,18 @@ typedef struct
 } demo_user_t;
 
 /**
- * @brief Restarts the script from the beginning.
+ * @brief Restarts the script from the beginning
  */
 void demo_rewind(void);
 
 /**
- * @brief Next input of the script.
- * @return false when the script ended.
+ * @brief Next input of the script
+ * @return False when the script ended
  */
 bool demo_next(demo_act_t *act);
 
 /**
- * @brief Users of the demo database (index 0 is a placeholder administrator).
+ * @brief Users of the demo database (index 0 is a placeholder administrator)
  */
 const demo_user_t *demo_users(uint8_t *count);
 

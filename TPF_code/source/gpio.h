@@ -73,8 +73,7 @@ enum {
 /** Type definition for composite pin identifier */
 typedef uint8_t pin_t;
 
-/** Type definition for pin interrupt callback function pointers.
- *  The callback runs inside a kernel-aware ISR, so it may call OSxxxPost(). */
+/* Type definition for pin interrupt callback function pointers */
 typedef void (*pinIrqFun_t)(void);
 
 /*******************************************************************************
@@ -98,10 +97,9 @@ void gpioMode (pin_t pin, uint8_t mode);
 bool gpioIRQ (pin_t pin, uint8_t irqMode, pinIrqFun_t irqFun);
 
 /**
- * @brief Sets the NVIC priority of the port that contains the pin.
- * @details All pins of a port share one interrupt line, so the priority is per port.
- * @param pin Any pin of the target port.
- * @param priority NVIC priority, 0 (highest) to 15 (lowest).
+ * @brief Sets the NVIC priority of the port that contains the pin
+ * @param pin Any pin of the target port
+ * @param priority NVIC priority, 0 (highest) to 15 (lowest)
  */
 void gpioIRQPriority (pin_t pin, uint8_t priority);
 
@@ -126,11 +124,11 @@ void gpioToggle (pin_t pin);
 bool gpioRead (pin_t pin);
 
 /**
- * @brief Configures digital glitch filter parameters for a pin.
- * @param pin The target pin identifier (encoded using PORTNUM2PIN).
- * @param clk Clock source selection (true: bus clock, false: LPO 1 kHz).
- * @param count Filter sample count threshold (0 - 31).
- * @return True if parameters were valid and applied, false otherwise.
+ * @brief Configures digital glitch filter parameters for a pin
+ * @param pin The target pin identifier (encoded using PORTNUM2PIN)
+ * @param clk Clock source selection (true: bus clock, false: LPO 1 kHz)
+ * @param count Filter sample count threshold (0 - 31)
+ * @return True if parameters were valid and applied, false otherwise
  */
 bool gpioDigitalFilter(pin_t pin, bool clk, uint32_t count);
 

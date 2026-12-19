@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     crc32.c
-  @brief    CRC-32 with the K64 CRC module, software fallback (iteration 6)
+  @brief    CRC-32 with the K64 CRC module, software fallback
  ******************************************************************************/
 
 #include "crc32.h"
@@ -25,7 +25,7 @@ void crc32_hw_start(void)
 
     CRC0->CTRL  = ctrl;
     CRC0->GPOLY = CRC32_POLY;
-    CRC0->CTRL  = ctrl | CRC_CTRL_WAS_MASK;                 /* next write = seed */
+    CRC0->CTRL  = ctrl | CRC_CTRL_WAS_MASK;                 /* Next write = seed */
     CRC0->DATA  = 0xFFFFFFFFU;
     CRC0->CTRL  = ctrl;
 }

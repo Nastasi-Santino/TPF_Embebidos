@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     pin_hash.c
-  @brief    PINs stored as salted, stretched hashes (iteration 6)
+  @brief    PINs stored as salted, stretched hashes
  ******************************************************************************/
 
 /*******************************************************************************
@@ -36,14 +36,14 @@ void hmac_sha256(const uint8_t *key, uint32_t key_len,
 
     hmac_keys(key, key_len, inner, outer);
 
-    /* inner = H((K ^ ipad) || msg): the first block is already in `inner` */
+    /* Inner = H((K ^ ipad) || msg): the first block is already in `inner` */
     memcpy(ctx.h, inner, sizeof(inner));
     ctx.length = SHA256_BLOCK_SIZE;
     ctx.used   = 0U;
     sha256_update(&ctx, msg, msg_len);
     sha256_final(&ctx, ihash);
 
-    /* outer = H((K ^ opad) || inner) */
+    /* Outer = H((K ^ opad) || inner) */
     memcpy(ctx.h, outer, sizeof(outer));
     ctx.length = SHA256_BLOCK_SIZE;
     ctx.used   = 0U;
@@ -64,8 +64,7 @@ void pbkdf2_sha256(const uint8_t *password, uint32_t password_len,
         iterations = 1U;
     }
 
-    /* The HMAC key (the password) is the same in every iteration: its two
-     * padded blocks are compressed once */
+    /* Same key every round: its two padded blocks are compressed once */
     hmac_keys(password, password_len, inner, outer);
 
     while(key_len != 0U)
@@ -90,7 +89,7 @@ void pbkdf2_sha256(const uint8_t *password, uint32_t password_len,
         sha256_final(&ctx, u);
         memcpy(t, u, sizeof(t));
 
-        /* Uj = HMAC(P, Uj-1), T = U1 ^ U2 ^ ... ^ Uc: two blocks per iteration */
+        /* Uj = HMAC(P, Uj-1), T = U1 ^ ... ^ Uc */
         for(uint32_t j = 1U; j < iterations; j++)
         {
             hmac_32(inner, outer, u, u);
@@ -118,8 +117,7 @@ void pin_hash(const uint8_t *pin, uint8_t pin_len, const uint8_t id[PIN_ID_SIZE]
     {
         pin_len = (uint8_t)sizeof(password);
     }
-    /* The PIN as text ("10229"); the salt is the random part plus the ID
-     * (text too), so a record copied to another user does not verify */
+    /* PIN as text; salt = random part + ID */
     for(uint8_t i = 0; i < pin_len; i++)
     {
         password[i] = (uint8_t)('0' + pin[i]);
@@ -195,7 +193,7 @@ bool pin_hash_selftest(void)
  ******************************************************************************/
 
 /**
- * @brief SHA-256 states after the blocks K ^ ipad and K ^ opad.
+ * @brief SHA-256 states after the blocks K ^ ipad and K ^ opad
  */
 static void hmac_keys(const uint8_t *key, uint32_t key_len, uint32_t inner[8], uint32_t outer[8])
 {
@@ -206,7 +204,7 @@ static void hmac_keys(const uint8_t *key, uint32_t key_len, uint32_t inner[8], u
     memset(k, 0, sizeof(k));
     if(key_len > SHA256_BLOCK_SIZE)
     {
-        sha256(key, key_len, k);            /* long keys are hashed first */
+        sha256(key, key_len, k);            /* Long keys are hashed first */
     } else
     {
         memcpy(k, key, key_len);
@@ -232,9 +230,7 @@ static void hmac_keys(const uint8_t *key, uint32_t key_len, uint32_t inner[8], u
 }
 
 /**
- * @brief HMAC of a 32-byte message with precomputed key states: exactly two
- *        compressions (the message and its padding fit in one block).
- *        mac may be the same buffer as msg.
+ * @brief HMAC of a 32-byte message with precomputed key states (two compressions)
  */
 static void hmac_32(const uint32_t inner[8], const uint32_t outer[8], const uint8_t msg[32], uint8_t mac[32])
 {
@@ -250,7 +246,7 @@ static void hmac_32(const uint32_t inner[8], const uint32_t outer[8], const uint
     memcpy(block, msg, 32U);
     memcpy(s, inner, sizeof(s));
     sha256_compress(s, block);
-    state_to_bytes(s, block);               /* inner hash -> message of the outer one */
+    state_to_bytes(s, block);               /* Inner hash -> message of the outer one */
 
     memcpy(s, outer, sizeof(s));
     sha256_compress(s, block);

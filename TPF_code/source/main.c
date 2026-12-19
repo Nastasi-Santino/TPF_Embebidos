@@ -1,28 +1,6 @@
 /***************************************************************************//**
   @file     main.c
   @brief    TPF - Access control on uC/OS-III (Grupo 2)
-  @details  Startup sequence (uC/OS-III manual, chapter 3 and section 5-6):
-              main():      hw_Init()
-                           bb_boot()      reset cause, black box, watchdog test
-                                          at power-on (iteration 6)
-                           ts_init(), post_run()  self-test (iteration 6)
-                           OSInit() -> create TaskStart -> OSStart()
-              TaskStart:   CPU_Init(), OS tick, statistic task calibration,
-                           hooks (trace, sleep), drivers, the watchdog, and
-                           the threads; then it deletes itself.
-
-            Threads (lower number = higher priority):
-              prio 1   OS tick task         (uC/OS-III)
-              prio 2   TaskStart            (deleted after start-up)
-              prio 2   Monitor              supervisor + watchdog (iteration 6)
-              prio 3   App                  access control state machine (TP1)
-              prio 4   Vis                  visualization (RGB LED and WS2812B matrix)
-              prio 5   Console              UART console (iteration 6)
-              prio 11  OS statistic + timer tasks
-              prio 31  OS idle task         sleeps with WFI (iteration 6)
-
-            Every peripheral interrupt is enabled only after OSStart(), so no
-            ISR can call the kernel before it is running.
  ******************************************************************************/
 
 /*******************************************************************************
@@ -60,8 +38,8 @@
 #define TASKVIS_PRIO            4u
 #define TASKVIS_STK_SIZE        512u
 
-/* Iteration 6: supervisor (watchdog) and console */
-#define TASKMON_PRIO            2u      /* above every supervised thread */
+/* Supervisor (watchdog) and console */
+#define TASKMON_PRIO            2u      /* Above every supervised thread */
 #define TASKMON_STK_SIZE        384u    /* 720 bytes worst case at -O0 (tools/stack_usage.py) */
 #define TASKCON_PRIO            5u
 #define TASKCON_STK_SIZE        768u
@@ -83,8 +61,7 @@
 #error "The drivers assume direct post from ISRs (OS_CFG_ISR_POST_DEFERRED_EN = 0)"
 #endif
 
-/* Every ISR runs on this stack (MSP) and five priority levels may nest:
- * worst case 1312 bytes with -O0 (see LEEME). The template value (128) is too small. */
+/* Stack of every ISR (MSP), interrupts may nest */
 #if (OS_CFG_ISR_STK_SIZE < 384u)
 #error "Set OS_CFG_ISR_STK_SIZE to 512u in os_cfg_app.h (ISR stack, see LEEME)"
 #endif
@@ -116,7 +93,7 @@ static CPU_STK TaskMonStk[TASKMON_STK_SIZE];
 static OS_TCB  TaskConTCB;
 static CPU_STK TaskConStk[TASKCON_STK_SIZE];
 
-/** true if a driver or a kernel object failed to initialize (check it in the debugger) */
+/* True if a driver or a kernel object failed to initialize (check it in the debugger) */
 static volatile bool init_error;
 
 /*******************************************************************************
@@ -130,12 +107,11 @@ int main(void)
     hw_Init();
     buttons_early_init();       /* PTA4 (SW3): GPIO instead of NMI */
 
-    /* Iteration 6: why did we reset? (and the watchdog test after a power-on:
-     * this call may reset the MCU once and come back) */
+    /* Reset cause (after a power-on it may reset once for the watchdog test) */
     bb_boot();
     bb_enable_fault_handlers();
 
-    /* Iteration 6: power-on self-test, before anything uses the RAM */
+    /* Power-on self-test, before anything uses the RAM */
     ts_init();
     post_run();
 
@@ -179,15 +155,13 @@ static void TaskStart(void *p_arg)
 
     debug_tp_INIT();
 
-    /* Iteration 6: trace + CPU accounting (task switch and tick hooks), and
-     * WFI in the idle task (after the statistic calibration above) */
+    /* Trace/CPU accounting hooks and WFI in the idle task */
     trace_init();
     (void)trace_register_task(&TaskStartTCB, "Start");
     power_init();
     power_wfi(true);
 
-    /* Drivers and kernel objects (queues, semaphores, mutex). The console
-     * first: the others may post events to it. */
+    /* Drivers and kernel objects (queues, semaphores, mutex) */
     ok = Console_Init();
     ok = Vis_Init() && ok;
     ok = App_Init() && ok;
@@ -215,7 +189,7 @@ static void TaskStart(void *p_arg)
     create_task(&TaskConTCB, (CPU_CHAR *)"Consola", Console_Task,
                 TASKCON_PRIO, TaskConStk, TASKCON_STK_SIZE);
 
-    /* Iteration 6: ids for the trace and supervision of the three threads */
+    /* Ids for the trace and supervision of the three threads */
     (void)trace_register_task(&TaskMonTCB, "Monitor");
     sup_register(SUP_APP, &TaskAppTCB, trace_register_task(&TaskAppTCB, "App"), SUP_DEADLINE_MS);
     sup_register(SUP_VIS, &TaskVisTCB, trace_register_task(&TaskVisTCB, "Vis"), SUP_DEADLINE_MS);
@@ -242,7 +216,7 @@ static void create_task(OS_TCB *tcb, CPU_CHAR *name, OS_TASK_PTR task,
                  STK_LIMIT(stk_size),
                  stk_size,
                  (OS_MSG_QTY)0u,            /* no task queue */
-                 (OS_TICK)0u,               /* default round-robin quantum (not used) */
+                 (OS_TICK)0u,               /* Default round-robin quantum (not used) */
                  (void *)0,
                  TASK_OPT,
                  &err);

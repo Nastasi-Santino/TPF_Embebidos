@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     demo.c
-  @brief    Demo mode: a scripted sequence of virtual users (iteration 6)
+  @brief    Demo mode: a scripted sequence of virtual users
  ******************************************************************************/
 
 #include "demo.h"
@@ -28,7 +28,7 @@ typedef struct
 
 /* Demo database: 3 persons start inside (one on floor 2, three on floor 3) */
 static const demo_user_t users[] = {
-    { {0, 0, 0, 0, 0, 0, 0, 0}, "93710", 0U, false },   /* placeholder administrator */
+    { {0, 0, 0, 0, 0, 0, 0, 0}, "93710", 0U, false },   /* Placeholder administrator */
     { {1, 1, 1, 1, 1, 1, 1, 1}, "1111",  1U, false },
     { {2, 2, 2, 2, 2, 2, 2, 2}, "2222",  1U, false },
     { {3, 3, 3, 3, 3, 3, 3, 3}, "3333",  2U, true  },
@@ -39,26 +39,25 @@ static const demo_user_t users[] = {
     { {8, 8, 8, 8, 8, 8, 8, 8}, "8888",  3U, false },
 };
 
-/* The script (about a minute). The waits cover the state that each step
- * leaves behind: 5 s of open latch, the scrolling messages. */
+/* The script (about a minute) */
 static const step_t script[] = {
     { STEP_TEXT,  "MODO DEMO",       4200U },
-    /* someone enters floor 1 */
+    /* Someone enters floor 1 */
     { STEP_SWIPE, "11111111",        1500U },
     { STEP_PRESS, 0,                 2400U },
-    { STEP_PIN,   "1111",            5500U },     /* the latch stays open 5 s */
-    /* wrong PIN, then the right one: floor 3 becomes full */
+    { STEP_PIN,   "1111",            5500U },     /* The latch stays open 5 s */
+    /* Wrong PIN, then the right one: floor 3 becomes full */
     { STEP_SWIPE, "77777777",        1500U },
     { STEP_PRESS, 0,                 2400U },
     { STEP_PIN,   "7770",            1600U },
     { STEP_PIN,   "7777",            5500U },
-    /* floor 3 is full: refused */
+    /* Floor 3 is full: refused */
     { STEP_SWIPE, "88888888",        1500U },
     { STEP_PRESS, 0,                 2400U },
     { STEP_PIN,   "8888",            5000U },
     /* a card that is not registered */
     { STEP_SWIPE, "99999999",        6200U },
-    /* someone leaves floor 3 */
+    /* Someone leaves floor 3 */
     { STEP_SWIPE, "44444444",        1500U },
     { STEP_PRESS, 0,                 2400U },
     { STEP_PIN,   "4444",            5500U },
@@ -90,11 +89,8 @@ const demo_user_t *demo_users(uint8_t *count)
 }
 
 /**
- * @brief Next input of a PIN step: for each digit d, d detents clockwise
- *        (the selection starts at 0 after every digit) and a press; then
- *        ENTER: with 4 digits one detent counter-clockwise (0 -> ENTER) and
- *        a press, with 5 the selection is already on ENTER.
- * @return true when the step is complete (after the last input).
+ * @brief Next input of a PIN step: d detents per digit, press, then ENTER
+ * @return true when the step is complete
  */
 static bool pin_input(const char *pin, demo_act_t *act)
 {
@@ -165,7 +161,7 @@ bool demo_next(demo_act_t *act)
             {
                 act->pan[i] = (uint8_t)(st->s[i] - '0');
             }
-            /* the PAN of a card is longer than the ID: 8 more digits */
+            /* The PAN of a card is longer than the ID: 8 more digits */
             for(uint8_t i = 8U; i < 16U; i++)
             {
                 act->pan[i] = (uint8_t)(i - 7U);

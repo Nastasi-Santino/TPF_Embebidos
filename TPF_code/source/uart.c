@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     uart.c
-  @brief    UART driver (TP2 of the group) adapted to uC/OS-III (iteration 6)
+  @brief    UART driver (TP2 of the group) adapted to uC/OS-III
  ******************************************************************************/
 
 /*******************************************************************************
@@ -35,9 +35,7 @@ _Static_assert((UART_RX_BUFFER_SIZE & RX_MASK) == 0U, "RX buffer size must be a 
  ******************************************************************************/
 
 /**
- * @brief State of one UART. The circular buffers are single-producer /
- *        single-consumer: each index is written by one side only, with a
- *        single store (TP2 incremented and then wrapped: two stores).
+ * @brief State of one UART (single-producer / single-consumer buffers)
  */
 typedef struct{
     bool              yainit;
@@ -167,7 +165,7 @@ bool UART_init(UART_config_t config)
 
         s->usingFIFO = true;
         s->tx_fifo_depth = depth[(uart->PFIFO & UART_PFIFO_TXFIFOSIZE_MASK) >> UART_PFIFO_TXFIFOSIZE_SHIFT];
-        uart->PFIFO |= UART_PFIFO_TXFE_MASK | UART_PFIFO_RXFE_MASK;   /* only while TE = RE = 0 */
+        uart->PFIFO |= UART_PFIFO_TXFE_MASK | UART_PFIFO_RXFE_MASK;   /* Only while TE = RE = 0 */
         uart->CFIFO  = UART_CFIFO_RXFLUSH_MASK | UART_CFIFO_TXFLUSH_MASK;
         uart->RWFIFO = FIFO_RX_WATERMARK;
         uart->TWFIFO = (s->tx_fifo_depth > FIFO_TX_WATERMARK) ? FIFO_TX_WATERMARK : 0U;
@@ -246,8 +244,7 @@ bool UART_write(uint8_t UART_num, const uint8_t * words, uint16_t length)
         room = (uint16_t)((UART_TX_BUFFER_SIZE - 1U) - ((uint16_t)(load - s->tx_read) & TX_MASK));
         if(room == 0U)
         {
-            /* Full: the ISR posts tx_sem when it sends something. The flag is
-             * set inside the critical section, so the post cannot be missed. */
+            /* Full: the ISR posts tx_sem when it sends something */
             s->tx_waiting = true;
         }
         CPU_CRITICAL_EXIT();
@@ -257,7 +254,7 @@ bool UART_write(uint8_t UART_num, const uint8_t * words, uint16_t length)
             OSSemPend(&s->tx_sem, MS_TO_TICKS(TX_WAIT_MS), OS_OPT_PEND_BLOCKING, (CPU_TS *)0, &err);
             if(err != OS_ERR_NONE)
             {
-                ok = false;                 /* the transmitter is stuck: give up */
+                ok = false;                 /* The transmitter is stuck: give up */
                 break;
             }
             continue;
@@ -272,13 +269,13 @@ bool UART_write(uint8_t UART_num, const uint8_t * words, uint16_t length)
         {
             tx_buffers[UART_num][(load + i) & TX_MASK] = words[i];
         }
-        s->tx_load = (uint16_t)((load + room) & TX_MASK);  /* one store: then the ISR may send it */
+        s->tx_load = (uint16_t)((load + room) & TX_MASK);  /* One store: then the ISR may send it */
         words  += room;
         length = (uint16_t)(length - room);
 
         CPU_CRITICAL_ENTER();
         s->stats.tx_bytes += room;
-        uart->C2 |= UART_C2_TIE_MASK;                       /* the ISR clears it when the buffer empties */
+        uart->C2 |= UART_C2_TIE_MASK;                       /* The ISR clears it when the buffer empties */
         CPU_CRITICAL_EXIT();
     }
 
@@ -333,7 +330,7 @@ uint16_t UART_read(uint8_t UART_num, uint8_t * words, uint16_t length, OS_TICK t
     {
         words[i] = rx_buffers[UART_num][(read + i) & RX_MASK];
     }
-    s->rx_read = (uint16_t)((read + n) & RX_MASK);           /* one store */
+    s->rx_read = (uint16_t)((read + n) & RX_MASK);           /* One store */
 
     return n;
 }
@@ -441,8 +438,7 @@ static void set_PIN_alt3(PORT_Type * port, uint8_t pin)
 }
 
 /**
- * @brief UART0 and UART1 run from the core/system clock, the others from the
- *        bus clock (K64 RM, chapter 5).
+ * @brief UART0 and UART1 use the core clock, the others the bus clock
  */
 static uint32_t module_clock(uint8_t UART_num)
 {
@@ -452,10 +448,7 @@ static uint32_t module_clock(uint8_t UART_num)
 }
 
 /**
- * @brief baud = clock / (16 * (SBR + BRFA/32)).
- *        SBR  = clock / (16 baud)                 (integer part)
- *        BRFA = 32 * clock / (16 baud) - 32 SBR = 2 clock / baud - 32 SBR
- *        (TP2 used 4 clock / baud: the fraction was wrong).
+ * @brief Baud = clock / (16 * (SBR + BRFA/32))
  */
 static void UART_setBaudrate(UART_Type * uart, uint32_t clock, uint32_t baudrate)
 {
@@ -489,14 +482,14 @@ static void UART_setBaudrate(UART_Type * uart, uint32_t clock, uint32_t baudrate
  ******************************************************************************/
 
 /**
- * @brief Common RX/TX handler (kernel-aware: it posts the semaphores).
+ * @brief Common RX/TX handler (kernel-aware: it posts the semaphores)
  */
 static void TX_RX_handler(uint8_t UART_num)
 {
     OS_ERR err;
     UART_Type * uart = uarts[UART_num];
     uart_state_t *s = &st[UART_num];
-    uint8_t s1 = uart->S1;              /* first half of the flag clearing sequence */
+    uint8_t s1 = uart->S1;              /* First half of the flag clearing sequence */
 
     /* ---- Receive: everything in the FIFO goes to the buffer ---- */
     if((s1 & (UART_S1_RDRF_MASK | UART_S1_OR_MASK)) != 0U)
@@ -518,12 +511,12 @@ static void TX_RX_handler(uint8_t UART_num)
 
         while(avail-- != 0U)
         {
-            uint8_t  data = uart->D;    /* second half: S1 was read above */
+            uint8_t  data = uart->D;    /* Second half: S1 was read above */
             uint16_t next = (uint16_t)((load + 1U) & RX_MASK);
 
             if(next == s->rx_read)
             {
-                s->stats.rx_overflows++;    /* buffer full: the byte is lost (TP2 overwrote) */
+                s->stats.rx_overflows++;    /* Buffer full: the byte is lost (TP2 overwrote) */
             } else
             {
                 rx_buffers[UART_num][load] = data;
@@ -536,7 +529,7 @@ static void TX_RX_handler(uint8_t UART_num)
                 break;
             }
         }
-        s->rx_load = load;              /* one store */
+        s->rx_load = load;              /* One store */
 
         if(got && was_empty)
         {
@@ -557,11 +550,11 @@ static void TX_RX_handler(uint8_t UART_num)
             read = (uint16_t)((read + 1U) & TX_MASK);
             room--;
         }
-        s->tx_read = read;              /* one store */
+        s->tx_read = read;              /* One store */
 
         if(read == load)
         {
-            uart->C2 &= (uint8_t)~UART_C2_TIE_MASK;     /* nothing else to send */
+            uart->C2 &= (uint8_t)~UART_C2_TIE_MASK;     /* Nothing else to send */
         }
 
         if(s->tx_waiting)

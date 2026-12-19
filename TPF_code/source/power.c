@@ -24,8 +24,7 @@ static uint16_t percent(uint64_t part, uint64_t whole);
 
 static volatile bool wfi_on;
 
-/* Window bookkeeping: only the monitor calls power_update(); the readers copy
- * `last` inside a critical section */
+/* Only the monitor updates the window; readers copy it in a critical section */
 static trace_totals_t prev;
 static bool           prev_valid;
 static power_window_t last;
@@ -126,7 +125,7 @@ uint16_t power_cpu_load_max(void)
  ******************************************************************************/
 
 /**
- * @brief Hundredths of a percent, rounded.
+ * @brief Hundredths of a percent, rounded
  */
 static uint16_t percent(uint64_t part, uint64_t whole)
 {
@@ -141,7 +140,7 @@ static uint16_t percent(uint64_t part, uint64_t whole)
 }
 
 /**
- * @brief uC/OS-III idle task hook: sleep until the next interrupt.
+ * @brief uC/OS-III idle task hook: sleep until the next interrupt
  */
 static void idle_hook(void)
 {

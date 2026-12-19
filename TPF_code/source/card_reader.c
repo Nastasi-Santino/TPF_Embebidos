@@ -38,7 +38,7 @@ static volatile uint8_t  dataBuffer[BUFFER_MAX_BITS];        /**< One bit per by
 static volatile uint16_t bitCount;                           /**< Bits captured in this swipe */
 static volatile bool     reading;                            /**< Swipe in progress */
 static volatile bool     captured;                           /**< Buffer owned by the task */
-static volatile bool     injected;                           /**< Iteration 6: the capture is virtual (demo) */
+static volatile bool     injected;                           /**< The capture is virtual (demo) */
 
 /*******************************************************************************
  * GLOBAL FUNCTION DEFINITIONS
@@ -85,15 +85,13 @@ bool card_reader_Read(track2_card_t *card)
         return false;
     }
 
-    /* The decoder appends to pan[] and additional_data[]: start from an empty
-     * card on every swipe (TP1 reused a static card without clearing it, so
-     * the second swipe overflowed the PAN and was rejected). */
+    /* Start from an empty card on every swipe (the decoder appends) */
     memset(card, 0, sizeof(*card));
 
     if(captured)
     {
         ok = card_decode_track2(dataBuffer, bitCount, card);
-        captured = false;           /* buffer back to the ISR (single byte write) */
+        captured = false;           /* Buffer back to the ISR (single byte write) */
     }
 
     return ok;
@@ -120,17 +118,17 @@ bool card_reader_Inject(const uint8_t *pan, uint8_t pan_length)
         return false;
     }
 
-    chars[n++] = 0x0BU;                         /* start sentinel */
+    chars[n++] = 0x0BU;                         /* Start sentinel */
     for(uint8_t i = 0; i < pan_length; i++)
     {
         chars[n++] = (uint8_t)(pan[i] & 0x0FU);
     }
-    chars[n++] = 0x0DU;                         /* field separator */
+    chars[n++] = 0x0DU;                         /* Field separator */
     for(uint8_t i = 0; i < (uint8_t)sizeof(tail); i++)
     {
         chars[n++] = tail[i];
     }
-    chars[n++] = 0x0FU;                         /* end sentinel */
+    chars[n++] = 0x0FU;                         /* End sentinel */
     for(uint8_t i = 0; i < n; i++)
     {
         lrc ^= chars[i];
@@ -141,7 +139,7 @@ bool card_reader_Inject(const uint8_t *pan, uint8_t pan_length)
     CPU_CRITICAL_ENTER();
     if(!reading && !captured)
     {
-        for(uint8_t i = 0; i < 12U; i++)        /* leading zeros, as a real card */
+        for(uint8_t i = 0; i < 12U; i++)        /* Leading zeros, as a real card */
         {
             dataBuffer[bits++] = 0U;
         }
@@ -155,7 +153,7 @@ bool card_reader_Inject(const uint8_t *pan, uint8_t pan_length)
                 dataBuffer[bits++] = bit;
                 ones = (uint8_t)(ones + bit);
             }
-            dataBuffer[bits++] = (uint8_t)(((ones & 1U) != 0U) ? 0U : 1U);   /* odd parity */
+            dataBuffer[bits++] = (uint8_t)(((ones & 1U) != 0U) ? 0U : 1U);   /* Odd parity */
         }
         for(uint8_t i = 0; i < 12U; i++)
         {
@@ -194,7 +192,7 @@ bool card_reader_Wait(OS_TICK timeout_ticks)
  ******************************************************************************/
 
 /**
- * @brief ENABLE edges (active low): falling = swipe starts, rising = swipe ends.
+ * @brief ENABLE edges (active low): falling = swipe starts, rising = swipe ends
  */
 static void enable_IRQHandler(void)
 {
@@ -205,24 +203,24 @@ static void enable_IRQHandler(void)
             OS_ERR err;
 
             reading  = false;
-            captured = true;        /* from now on the task owns the buffer */
+            captured = true;        /* From now on the task owns the buffer */
             OSSemPost(&cardSem, OS_OPT_POST_1, &err);
         }
     } else
     {
-        if(!captured)               /* previous swipe not consumed yet: ignore this one */
+        if(!captured)               /* Previous swipe not consumed yet: ignore this one */
         {
             bitCount = 0U;
             reading  = true;
             injected = false;
-            trace_card_trigger();   /* iteration 6: starts a trace armed with "traza tarjeta" */
-            rng_add_entropy(ts_now());  /* the moment of a swipe: entropy for the RNGA */
+            trace_card_trigger();   /* Starts a trace armed with "traza tarjeta" */
+            rng_add_entropy(ts_now());  /* The moment of a swipe: entropy for the RNGA */
         }
     }
 }
 
 /**
- * @brief CLOCK falling edge: DATA is stable, store it (active low).
+ * @brief CLOCK falling edge: DATA is stable, store it (active low)
  */
 static void clock_IRQHandler(void)
 {

@@ -31,7 +31,7 @@ _Static_assert((OCCLOG_START + (OCCLOG_SECTORS * FLASH_SECTOR_SIZE)) <= 0x000FE0
  * ENUMERATIONS AND STRUCTURES AND TYPEDEFS
  ******************************************************************************/
 
-/** First phrase of a sector */
+/* First phrase of a sector */
 typedef struct
 {
     uint32_t magic;
@@ -39,11 +39,11 @@ typedef struct
     uint16_t crc;           /**< CRC-16 of magic and seq */
 } log_header_t;
 
-/** Every other phrase: one state */
+/* Every other phrase: one state */
 typedef struct
 {
     uint16_t inside;
-    uint16_t counts;        /**< floor 1 bits 0-3, floor 2 bits 4-7, floor 3 bits 8-11, tag bits 12-15 */
+    uint16_t counts;        /**< Floor 1 bits 0-3, floor 2 bits 4-7, floor 3 bits 8-11, tag bits 12-15 */
     uint16_t layout;
     uint16_t crc;           /**< CRC-16 of the 6 bytes above */
 } log_record_t;
@@ -78,16 +78,15 @@ void occlog_init(void)
     uint8_t valid = sectors_by_age(order);
 
     log_info.sector      = NO_SECTOR;
-    log_info.next_phrase = PHRASES;             /* nothing yet: the first append starts a sector */
+    log_info.next_phrase = PHRASES;             /* Nothing yet: the first append starts a sector */
 
     if(valid != 0U)
     {
-        uint8_t        s    = order[valid - 1U];                   /* the newest */
+        uint8_t        s    = order[valid - 1U];                   /* The newest */
         const uint8_t *base = (const uint8_t *)flash_Ptr(SECTOR_ADDR(s));
         uint16_t       last = PHRASES - 1U;
 
-        /* Last used phrase (0 = only the header): from the end, erased
-         * phrases are skipped with a quick comparison */
+        /* Last used phrase (0 = only the header), searching from the end */
         while((last > 0U) && phrase_erased(&base[(uint32_t)last * FLASH_PHRASE_SIZE]))
         {
             last--;
@@ -96,8 +95,7 @@ void occlog_init(void)
         (void)read_header(s, &log_info.seq);
         log_info.sector = s;
 
-        /* Skip one phrase: a program cut by a reset or a power loss may have
-         * left it half programmed while it still reads as erased */
+        /* Skip one phrase: it may be half programmed after a reset */
         log_info.next_phrase = ((uint32_t)last + 2U < PHRASES) ? (uint16_t)(last + 2U) : (uint16_t)PHRASES;
     }
 }
@@ -146,8 +144,7 @@ bool occlog_append(uint16_t layout, const occ_state_t *state)
     r.layout = layout;
     r.crc    = crc16_ccitt((const uint8_t *)&r, 6U);
 
-    /* Two attempts: a phrase that failed is never used again (it may be half
-     * programmed), the record goes to the next one */
+    /* Two attempts: a failed phrase is never reused */
     for(uint8_t attempt = 0; attempt < 2U; attempt++)
     {
         uint32_t address;
@@ -188,7 +185,7 @@ void occlog_get_info(occlog_info_t *out)
  ******************************************************************************/
 
 /**
- * @brief Header of a sector, if it is complete and intact.
+ * @brief Header of a sector, if it is complete and intact
  */
 static bool read_header(uint8_t sector, uint16_t *seq)
 {
@@ -225,8 +222,8 @@ static bool phrase_erased(const uint8_t *p)
 }
 
 /**
- * @brief The sectors with a valid header, oldest first.
- * @return How many.
+ * @brief The sectors with a valid header, oldest first
+ * @return How many
  */
 static uint8_t sectors_by_age(uint8_t order[OCCLOG_SECTORS])
 {
@@ -239,8 +236,7 @@ static uint8_t sectors_by_age(uint8_t order[OCCLOG_SECTORS])
 
         if(read_header(s, &q))
         {
-            /* Insertion by age: a is older than b if (int16)(a - b) < 0
-             * (the sequence numbers wrap around at 65536) */
+            /* a is older than b if (int16)(a - b) < 0 (wrap-around) */
             uint8_t k = n;
 
             while((k > 0U) && ((int16_t)(uint16_t)(q - seq[k - 1U]) < 0))
@@ -259,16 +255,14 @@ static uint8_t sectors_by_age(uint8_t order[OCCLOG_SECTORS])
 }
 
 /**
- * @brief The newest valid record (optionally, the newest of one layout).
- *        Searched backwards (newest sector first, last phrase first), so it
- *        usually stops at the first record it checks.
+ * @brief The newest valid record (optionally, the newest of one layout)
  */
 static bool newest_record(bool filter, uint16_t layout, log_record_t *out)
 {
     uint8_t order[OCCLOG_SECTORS];
     uint8_t valid = sectors_by_age(order);
 
-    for(uint8_t k = valid; k > 0U; k--)                 /* newest to oldest */
+    for(uint8_t k = valid; k > 0U; k--)                 /* Newest to oldest */
     {
         const uint8_t *base = (const uint8_t *)flash_Ptr(SECTOR_ADDR(order[k - 1U]));
 
@@ -301,8 +295,7 @@ static bool newest_record(bool filter, uint16_t layout, log_record_t *out)
 }
 
 /**
- * @brief Erases the next sector of the ring and writes its header. The
- *        sector in use (the one with the newest records) is never erased.
+ * @brief Erases the next sector of the ring and writes its header
  */
 static bool start_sector(void)
 {

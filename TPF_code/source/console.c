@@ -1,6 +1,6 @@
 /***************************************************************************//**
   @file     console.c
-  @brief    Administration console over UART0 / OpenSDA USB (iteration 6)
+  @brief    Administration console over UART0 / OpenSDA USB
  ******************************************************************************/
 
 /*******************************************************************************
@@ -312,7 +312,7 @@ static void prompt(void)
 }
 
 /**
- * @brief "12.34" from hundredths.
+ * @brief "12.34" from hundredths
  */
 static void print_pct(uint16_t hundredths)
 {
@@ -394,7 +394,7 @@ static void print_event(void *msg)
         return;
     }
 
-    out("\r\033[K");                        /* the line being typed goes below */
+    out("\r\033[K");                        /* The line being typed goes below */
     outf("[%6lu.%03lu] ", (unsigned long)(ms / 1000U), (unsigned long)(ms % 1000U));
 
     switch(ev)
@@ -631,7 +631,7 @@ static void execute(char *text)
     outf("Comando desconocido: '%s'. Escriba 'ayuda'.\r\n", argv[0]);
 }
 
-/* ---- ayuda ----------------------------------------------------------------- */
+/* ---- ayuda ---- */
 
 static void cmd_help(uint8_t argc, char *argv[])
 {
@@ -645,7 +645,7 @@ static void cmd_help(uint8_t argc, char *argv[])
     out("Ctrl-C cancela una salida larga.\r\n");
 }
 
-/* ---- estado ---------------------------------------------------------------- */
+/* ---- estado ---- */
 
 static void cmd_status(uint8_t argc, char *argv[])
 {
@@ -681,7 +681,7 @@ static void cmd_status(uint8_t argc, char *argv[])
     out(" %\r\n");
 }
 
-/* ---- arranque -------------------------------------------------------------- */
+/* ---- arranque ---- */
 
 static void reset_cause_line(uint8_t srs0, uint8_t srs1)
 {
@@ -753,7 +753,7 @@ static void cmd_boot(uint8_t argc, char *argv[])
         out("  explicacion         nadie refresco el watchdog (ni el supervisor pudo correr)\r\n");
     } else
     {
-        /* normal */
+        /* Normal */
     }
     if(bb->crumb != (const bb_record_t *)0)
     {
@@ -821,7 +821,7 @@ static void cmd_boot(uint8_t argc, char *argv[])
     out("modulo CRC: CRC-32(\"123456789\") = 0xCBF43926\r\n");
 }
 
-/* ---- caja ------------------------------------------------------------------ */
+/* ---- caja ---- */
 
 static void decode_cfsr(uint32_t cfsr, uint32_t hfsr)
 {
@@ -898,7 +898,7 @@ static void record_report(const bb_record_t *r)
     {
         outf("  PC   0x%08lx   LR   0x%08lx   xPSR 0x%08lx   SP 0x%08lx\r\n", (unsigned long)r->r[6],
              (unsigned long)r->r[5], (unsigned long)r->r[7], (unsigned long)r->sp);
-        if(r->type != (uint8_t)BB_WDOG_IRQ)     /* the breadcrumb keeps only PC, LR and xPSR (5 us) */
+        if(r->type != (uint8_t)BB_WDOG_IRQ)     /* The breadcrumb keeps only PC, LR and xPSR (5 us) */
         {
             outf("  R0   0x%08lx   R1   0x%08lx   R2   0x%08lx   R3 0x%08lx   R12 0x%08lx\r\n",
                  (unsigned long)r->r[0], (unsigned long)r->r[1], (unsigned long)r->r[2],
@@ -954,7 +954,7 @@ static void cmd_blackbox(uint8_t argc, char *argv[])
     }
 }
 
-/* ---- tareas / isr ---------------------------------------------------------- */
+/* ---- tareas / isr ---- */
 
 static const char *task_state_name(OS_STATE s)
 {
@@ -1035,7 +1035,7 @@ static void cmd_isr(uint8_t argc, char *argv[])
     out("SysTick (15) y PendSV (14) son del port de uC/OS-III y no estan instrumentadas.\r\n");
 }
 
-/* ---- traza ----------------------------------------------------------------- */
+/* ---- traza ---- */
 
 static void cmd_trace(uint8_t argc, char *argv[])
 {
@@ -1135,7 +1135,7 @@ static void cmd_trace(uint8_t argc, char *argv[])
     trace_release();
 }
 
-/* ---- energia --------------------------------------------------------------- */
+/* ---- energia ---- */
 
 static void cmd_power(uint8_t argc, char *argv[])
 {
@@ -1168,7 +1168,7 @@ static void cmd_power(uint8_t argc, char *argv[])
          st.resting ? "SI" : "no");
 }
 
-/* ---- flash ------------------------------------------------------------------ */
+/* ---- flash ---- */
 
 static void cmd_flash(uint8_t argc, char *argv[])
 {
@@ -1203,7 +1203,7 @@ static void cmd_flash(uint8_t argc, char *argv[])
     out("(desgaste: cada sector soporta >= 10 000 borrados; el log borra 1 sector cada 511 cambios)\r\n");
 }
 
-/* ---- cripto ----------------------------------------------------------------- */
+/* ---- cripto ---- */
 
 static void cmd_crypto(uint8_t argc, char *argv[])
 {
@@ -1270,7 +1270,7 @@ static void cmd_crypto(uint8_t argc, char *argv[])
     }
 }
 
-/* ---- usuarios -------------------------------------------------------------- */
+/* ---- usuarios ---- */
 
 static void cmd_users(uint8_t argc, char *argv[])
 {
@@ -1309,7 +1309,7 @@ static void cmd_users(uint8_t argc, char *argv[])
     out("El PIN no esta guardado en ningun lado: solo su hash con sal.\r\n");
 }
 
-/* ---- demo / reposo / eventos ------------------------------------------------ */
+/* ---- demo / reposo / eventos ---- */
 
 static void cmd_demo(uint8_t argc, char *argv[])
 {
@@ -1335,7 +1335,7 @@ static void cmd_events(uint8_t argc, char *argv[])
          (unsigned long)dropped_events);
 }
 
-/* ---- login ------------------------------------------------------------------ */
+/* ---- login ---- */
 
 static void cmd_login(uint8_t argc, char *argv[])
 {
@@ -1361,7 +1361,7 @@ static void cmd_logout(uint8_t argc, char *argv[])
     out("Sesion cerrada.\r\n");
 }
 
-/* ---- falla / reset ----------------------------------------------------------- */
+/* ---- falla / reset ---- */
 
 static void cmd_fault(uint8_t argc, char *argv[])
 {

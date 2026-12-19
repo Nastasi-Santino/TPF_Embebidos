@@ -82,8 +82,7 @@ void pitStop(uint8_t ch)
 
 void pitRestartUs(uint8_t ch, uint32_t period_us)
 {
-    /* Disabling and re-enabling the channel loads LDVAL immediately
-     * (writing LDVAL alone only takes effect after the current period). */
+    /* Disable + enable loads LDVAL immediately */
     PIT->CHANNEL[ch].TCTRL = 0U;
     PIT->CHANNEL[ch].LDVAL = usToTicks(period_us);
     PIT->CHANNEL[ch].TFLG  = PIT_TFLG_TIF_MASK;
@@ -140,7 +139,7 @@ static void pitModuleInit(void)
 static uint32_t usToTicks(uint32_t us)
 {
     uint32_t ticks = us * ticksPerUs;
-    return (ticks > 0U) ? (ticks - 1U) : 0U;    /* the counter runs LDVAL..0 */
+    return (ticks > 0U) ? (ticks - 1U) : 0U;    /* The counter runs LDVAL..0 */
 }
 
 /*******************************************************************************
@@ -148,13 +147,12 @@ static uint32_t usToTicks(uint32_t us)
  ******************************************************************************/
 
 /**
- * @brief Common channel handler. The flag is cleared before the callback, so
- *        a callback that restarts its own channel never loses the new timeout.
+ * @brief Common channel handler
  */
 static void pitChannelIRQ(uint8_t ch)
 {
     PIT->CHANNEL[ch].TFLG = PIT_TFLG_TIF_MASK;
-    (void)PIT->CHANNEL[ch].TFLG;    /* read back: the w1c completes before the ISR returns */
+    (void)PIT->CHANNEL[ch].TFLG;    /* Read back: the w1c completes before the ISR returns */
 
     if(osAware[ch])
     {
